@@ -1,0 +1,22 @@
+{
+  "name": "@rpm/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "RPM domain engine: labor budgets, schedules, overtime, compliance flags, tip allocation. No I/O, no framework.",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "~5.9.3",
+    "vitest": "^3.2.4"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "rpm",
+  "private": true,
+  "description": "Restaurant People Management — hiring, scheduling, tips and payroll for restaurant groups",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "check": "npm run typecheck && npm run test"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
