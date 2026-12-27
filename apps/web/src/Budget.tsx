@@ -87,7 +87,7 @@ export function Budget({ planId, setPlanId, plan, save, reset }: {
             <tfoot><tr><th scope="row">Cost</th>{t.dayparts.map((d) => <td key={d.id}>{usd(cost.byDaypart[d.id] ?? 0)}</td>)}<td /><td className="num"><b>{usd(cost.hourlyCents)}</b></td></tr></tfoot>
           </table>
         </div>
-        <p className="note"><span className="key up">Green</span> is more people than the {otherName}, <span className="key down">orange</span> is fewer. Shifts start at {[...new Set(t.dayparts.filter((d) => d.hours > 0).map((d) => clock(d.start ?? "16:00")))].join(" or ")}. Starting numbers come from your ALBA LA 7 Day Schedule workbook. Shift leaders, {usd(cost.fixedCents)} a week, taxes and benefits sit outside this total.</p>
+        <p className="note"><span className="key up">Black</span> is more people than the {otherName}, <span className="key down">orange</span> is fewer. Shifts start at {[...new Set(t.dayparts.filter((d) => d.hours > 0).map((d) => clock(d.start ?? "16:00")))].join(" or ")}. Starting numbers come from your ALBA LA 7 Day Schedule workbook. Shift leaders, {usd(cost.fixedCents)} a week, taxes and benefits sit outside this total.</p>
       </main>
     </>
   );

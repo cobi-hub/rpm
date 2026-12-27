@@ -8,12 +8,12 @@ export const HOUSE_ID = "main";
 
 /** Where the restaurant is decides which wage rules the schedule is checked against. */
 export const PLACES = [
-  { id: "la", label: "Los Angeles, CA", jurisdiction: "US-CA", minimumWageCents: LOCAL_MINIMUM_WAGES.CITY_OF_LOS_ANGELES },
-  { id: "ca", label: "Elsewhere in California", jurisdiction: "US-CA" },
-  { id: "nyc", label: "New York City, Long Island or Westchester", jurisdiction: "US-NY-NYC" },
-  { id: "ny", label: "Elsewhere in New York", jurisdiction: "US-NY-REST" },
-  { id: "us", label: "Another state", jurisdiction: "US-FED" },
-] as const satisfies readonly { id: string; label: string; jurisdiction: JurisdictionCode; minimumWageCents?: number }[];
+  { id: "la", rules: "City of Los Angeles", jurisdiction: "US-CA", minimumWageCents: LOCAL_MINIMUM_WAGES.CITY_OF_LOS_ANGELES },
+  { id: "ca", rules: "California", jurisdiction: "US-CA" },
+  { id: "nyc", rules: "New York City area", jurisdiction: "US-NY-NYC" },
+  { id: "ny", rules: "New York State", jurisdiction: "US-NY-REST" },
+  { id: "us", rules: "Federal", jurisdiction: "US-FED" },
+] as const satisfies readonly { id: string; rules: string; jurisdiction: JurisdictionCode; minimumWageCents?: number }[];
 export type PlaceId = (typeof PLACES)[number]["id"];
 
 /** What every screen needs to know. Anyone the app is shared with can read it. */
@@ -29,6 +29,8 @@ export interface Company {
   ein: string;
   address: string;
   payEvery: "week" | "two weeks" | "twice a month";
+  /** True when someone overrode the preset. */
+  payChosen?: boolean;
 }
 
 export function houseFor(setup: Setup): Location {

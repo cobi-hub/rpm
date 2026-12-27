@@ -14,8 +14,9 @@ import { SAMPLE_TEAM } from "./sample.js";
 import { Schedule, type Selection } from "./Schedule.js";
 import { host, useData, type Doc } from "./store.js";
 import { BLANK_PERSON, PersonForm, Team, type PersonDraft } from "./Team.js";
+import { Opening } from "./Opening.js";
 import { Icon, Panel } from "./ui.js";
-import { BLANK_COMPANY, CompanyForm, type CompanyDraft } from "./Welcome.js";
+import { CompanyForm, companyDraft, type CompanyDraft } from "./Welcome.js";
 import { Writeups, blankWriteup, type Writeup, type WriteupDraft } from "./Writeups.js";
 
 const COLLECTIONS = ["setup", "company", "people", "plans", "weeks", "writeups"] as const;
@@ -38,7 +39,14 @@ export interface UiState {
   draft: PersonDraft | null;
   writeup: WriteupDraft | null;
   company: CompanyDraft | null;
+  /** Where setup is up to. null once it is finished, or before it has been opened. */
+  stage: Stage | null;
 }
+type Stage = "opening" | "details" | "team";
+const VISITED = "rpm-visited";
+/** Someone new lands on the black opening, so the page starts black for them and white for everyone else. */
+const beenHere = () => { try { return localStorage.getItem(VISITED) === "1"; } catch { return false; } };
+const rememberVisit = () => { try { localStorage.setItem(VISITED, "1"); } catch { /* only a preference */ } };
 export const newId = () => crypto.randomUUID().slice(0, 12);
 
 interface Change {
@@ -51,7 +59,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
   const claude = useClaude();
   const [tab, setTab] = useState<Screen>(screenFromHash);
   const [talking, setTalking] = useState(false);
-  const [ui, setUi] = useState<UiState>({ weekStart: nextMonday(localToday()), by: "position", day: 0, planId: "current", draft: null, writeup: null, company: null, ...saved });
+  const [ui, setUi] = useState<UiState>({ weekStart: nextMonday(localToday()), by: "position", day: 0, planId: "current", draft: null, writeup: null, company: null, stage: null, ...saved });
   const [selection, setSelection] = useState<Selection | null>(null);
   const [undo, setUndo] = useState<{ label: string; changes: Change[] }[]>([]);
   const [toast, setToast] = useState<{ text: string; undoable: boolean } | null>(null);
@@ -84,6 +92,13 @@ export function App({ saved }: { saved: Partial<UiState> }) {
   const setup = data.docs["setup"]?.["main"] as unknown as Setup | undefined;
   const company = data.docs["company"]?.["main"] as unknown as Company | undefined;
   const house = useMemo(() => houseFor(setup ?? DEFAULT_SETUP), [setup]);
+  const settingUp = setup?.step !== "done" || ui.stage !== null;
+  const stage = settingUp ? ui.stage ?? "opening" : null;
+  const details = ui.company ?? companyDraft(setup, company);
+  // The page behind the app follows it, so nothing flashes and iPhone overscroll matches.
+  const tone = stage === "opening" && (data.ready || !beenHere()) ? "black" : "white";
+  useEffect(() => { document.documentElement.dataset["tone"] = tone; }, [tone]);
+  useEffect(() => { if (data.ready && !stage) rememberVisit(); }, [data.ready, stage]);
   const writeups = useMemo(() => (Object.values(data.docs["writeups"] ?? {}) as unknown as Writeup[]).sort((a, b) => b.date.localeCompare(a.date)), [data.docs]);
   const week = weekOf(ui.weekStart);
   const template = week.status === "set" && week.budget ? week.budget : plan(week.planId);
@@ -138,18 +153,19 @@ export function App({ saved }: { saved: Partial<UiState> }) {
     data.save("company/main", { ...c });
     data.save("setup/main", { ...s, step: setup?.step ?? "team" });
     patch({ company: null });
-    scrollTo(0, 0);
   };
   const finishSetup = () => {
     if (setup) data.save("setup/main", { ...setup, step: "done" });
+    patch({ stage: null });
+    scrollTo(0, 0);
     location.hash = "#home";
   };
   const addPeople = (list: StaffMember[], label = `Added ${list.length} to your team`) => commit(label, list.map((p) => ({ path: `people/${p.id}`, data: p })));
 
   const facts = () => {
-    if (!setup) return "The manager is on the welcome screen, entering company name, EIN, restaurant name, location, pay schedule and address. Next they build or import their team, then reach the home screen.";
+    if (!setup || stage === "details") return "The manager is setting up. This screen takes a document upload, or the restaurant name, address and EIN. The address sets the wage rules and pay schedule by itself. Next they build or import their team, then reach the home screen.";
     const lines = [
-      `Restaurant: ${setup.restaurant}. Setup ${setup.step === "done" ? "finished" : "in progress: adding the team"}. Current screen: ${tab}.`,
+      `Restaurant: ${setup.restaurant}. Setup ${stage ? "in progress: adding the team" : "finished"}.${company?.payEvery ? ` Staff are paid every ${company.payEvery}.`.replace("every twice", "twice") : ""} Current screen: ${tab}.`,
       `Team (${people.length}): ${people.map((p) => `${p.name} (${p.roles.map((r) => roleName(r.roleId)).join(", ")}${view.minutes.has(p.id) ? `, ${hrs(view.minutes.get(p.id)!.worked)}h this week` : ""})`).join("; ") || "nobody yet"}`,
       `Week being viewed starts ${view.ctx.weekStart}, status ${week.status}, using the ${PLAN_NAMES[week.planId]}. ${week.shifts.length} of ${view.slots} shifts filled. Budget ${usd(view.budgetCents)}, projected ${usd(view.projectedCents)}.`,
       `Overtime: ${[...view.overtimeIds].map((id) => `${people.find((p) => p.id === id)?.name} ${hrs(view.minutes.get(id)!.overtime)}h`).join(", ") || "none"}.`,
@@ -164,10 +180,10 @@ export function App({ saved }: { saved: Partial<UiState> }) {
     openWriteup,
     openPerson: (d) => {
       patch({ draft: { ...BLANK_PERSON, ...d } });
-      if (setup?.step === "done") go("team");
+      if (!stage) go("team");
     },
-    fillWeek: setup ? () => { go("schedule"); return fill(); } : null,
-    fillCompany: setup ? null : (d) => setUi((u) => ({ ...u, company: { ...(u.company ?? BLANK_COMPANY), ...d } })),
+    fillWeek: !stage ? () => { go("schedule"); return fill(); } : null,
+    fillCompany: stage === "details" ? (d) => setUi((u) => ({ ...u, company: { ...(u.company ?? companyDraft(setup, company)), ...d } })) : null,
     facts,
     moved: (text) => {
       setTalking(false);
@@ -183,16 +199,13 @@ export function App({ saved }: { saved: Partial<UiState> }) {
 
   return (
     <div className="app">
-      <header className="top">
+      {data.ready && stage !== "opening" && <header className="top">
         <div className="wrap bar">
           <a className="brand" href="#home" aria-label="RPM, go to home">
-            <span className="mark" aria-hidden="true">R</span>
-            <span>
-              <b>RPM</b>
-              <small>{setup?.restaurant ?? "Restaurant people management"}</small>
-            </span>
+            <b>RPM<i className="stop" /></b>
+            {setup && !stage && <small>{setup.restaurant}</small>}
           </a>
-          {setup?.step === "done" && <nav aria-label="Main">
+          {!stage && <nav aria-label="Main">
             {TABS.map((t) => (
               <a key={t.id} href={`#${t.id}`} aria-current={(UNDER[tab] ?? tab) === t.id ? "page" : undefined}>
                 <Icon name={t.icon} />
@@ -201,17 +214,14 @@ export function App({ saved }: { saved: Partial<UiState> }) {
             ))}
           </nav>}
           <div className="tools">
-            <span className="saved" aria-live="polite">{!data.ready ? "" : data.saveState === "saving" ? "Saving…" : data.kind === "browser" ? "Saved on this device" : "Saved"}</span>
-            {data.ready && !(tab === "home" && setup?.step === "done") && (
+            <span className="saved" aria-live="polite">{data.saveState === "saving" ? "Saving…" : data.kind === "browser" ? "Saved on this device" : "Saved"}</span>
+            {(stage || tab !== "home") && (
               <button className="ghost" onClick={() => { setTalking(true); if (it.voice.canListen) it.voice.listen(); }} aria-label="Ask for what you need"><Icon name="mic" /><span className="wide">Ask</span></button>
             )}
-            <button className="ghost" onClick={undoLast} disabled={!undo.length} aria-label="Undo last change">
-              <Icon name="undo" />
-              <span className="wide">Undo</span>
-            </button>
+            {undo.length > 0 && <button className="ghost" onClick={undoLast} aria-label="Undo last change"><Icon name="undo" /><span className="wide">Undo</span></button>}
           </div>
         </div>
-      </header>
+      </header>}
 
       {status && (
         <div className="alert" role="alert">
@@ -222,15 +232,17 @@ export function App({ saved }: { saved: Partial<UiState> }) {
 
       {!data.ready ? (
         <Loading />
-      ) : !setup ? (
-        <>
-          <section className="hero slim"><div className="wrap narrow"><h1>Welcome. Let's set up your restaurant.</h1><p>One screen, once. Then we'll add your team.</p></div></section>
-          <main className="wrap narrow"><CompanyForm draft={ui.company ?? BLANK_COMPANY} setDraft={(company) => patch({ company })} claude={claude} submitLabel="Continue" onSubmit={saveCompany} /></main>
-        </>
-      ) : setup.step === "team" ? (
+      ) : stage === "opening" ? (
+        <Opening onDone={() => patch({ stage: "details" })} />
+      ) : stage === "details" ? (
+        <main className="wrap narrow setup">
+          <h1>The basics. <span>You only do this once.</span></h1>
+          <CompanyForm draft={details} setDraft={(d) => patch({ company: d })} claude={claude} submitLabel="Continue" onSubmit={(s, c) => { saveCompany(s, c); patch({ stage: "team" }); scrollTo(0, 0); }} />
+        </main>
+      ) : stage === "team" || !setup ? (
         <TeamStep
-          restaurant={setup.restaurant} staff={people} claude={claude} addPeople={addPeople}
-          addOne={() => patch({ draft: BLANK_PERSON })} loadSample={loadSample} done={finishSetup} back={() => data.save("setup/main", null)}
+          restaurant={setup?.restaurant ?? "your restaurant"} staff={people} claude={claude} addPeople={addPeople}
+          addOne={() => patch({ draft: BLANK_PERSON })} loadSample={loadSample} done={finishSetup} back={() => { patch({ stage: "details" }); scrollTo(0, 0); }}
         />
       ) : tab === "home" ? (
         <Home
@@ -258,10 +270,10 @@ export function App({ saved }: { saved: Partial<UiState> }) {
         <>
           <section className="hero slim"><div className="wrap narrow"><h1>Company details</h1></div></section>
           <main className="wrap narrow"><CompanyForm
-            draft={ui.company ?? { ...BLANK_COMPANY, ...company, companyName: setup.companyName, restaurant: setup.restaurant, place: setup.place }}
-            setDraft={(d) => patch({ company: d })} claude={claude} submitLabel="Save"
+            full draft={details} setDraft={(d) => patch({ company: d })} claude={claude} submitLabel="Save"
             onSubmit={(s, c) => { saveCompany(s, c); setToast({ text: "Company details saved", undoable: false }); go("home"); }}
-          /></main>
+          />
+          <button className="link" onClick={() => patch({ stage: "opening" })}>Go through setup again</button></main>
         </>
       ) : tab === "team" ? (
         <Team
@@ -289,11 +301,11 @@ export function App({ saved }: { saved: Partial<UiState> }) {
         />
       )}
 
-      {data.ready && setup?.step === "team" && ui.draft && (
+      {data.ready && stage === "team" && ui.draft && (
         <div className="over"><PersonForm draft={ui.draft} setDraft={(draft) => patch({ draft })} staff={staff} house={house} save={(p) => addPeople([p], `${p.name} added to the team`)} /></div>
       )}
       {talking && (
-        <div className="over"><Panel title="What do you need?" onClose={() => { setTalking(false); it.voice.finish(); }}><Talk it={it} hint={setup ? "Tap and say it. “Write up Juan.” “Who's in overtime?”" : "Tap and ask, or tell me your company name."} /></Panel></div>
+        <div className="over"><Panel title="What do you need?" onClose={() => { setTalking(false); it.voice.finish(); }}><Talk it={it} hint={stage === "details" ? "Tap and tell me your restaurant’s name and address." : "Tap and say it. “Write up Juan.” “Who’s in overtime?”"} /></Panel></div>
       )}
 
       {toast && (
@@ -307,36 +319,28 @@ export function App({ saved }: { saved: Partial<UiState> }) {
 }
 
 function Loading() {
-  return (
-    <main className="wrap" aria-busy="true" aria-label="Loading">
-      <div className="skeleton tall" />
-      <div className="skeleton" />
-      <div className="skeleton" />
-    </main>
-  );
+  return <main className={`loading ${beenHere() ? "" : "black"}`} aria-busy="true" aria-label="Loading"><i className="pulse" /></main>;
 }
 
-/** Second and last step of setup: build the team by hand, import it, or both. */
+/** Last step of setup: build the team by hand, import it, or both. */
 function TeamStep({ restaurant, staff, claude, addPeople, addOne, loadSample, done, back }: {
   restaurant: string; staff: StaffMember[]; claude: ReturnType<typeof useClaude>; addPeople: (l: StaffMember[]) => void; addOne: () => void; loadSample: () => void; done: () => void; back: () => void;
 }) {
   const [importing, setImporting] = useState(false);
   return (
-    <>
-      <section className="hero slim"><div className="wrap narrow"><h1>Now, who works at {restaurant}?</h1><p>Build your team one by one, or import it. You can do both.</p></div></section>
-      <main className="wrap narrow">
-        <div className="choices">
-          <button className="card tile" onClick={addOne}><span className="avatar"><Icon name="plus" /></span><span><b>Build your team</b><small>Add people one at a time</small></span></button>
-          <button className="card tile" aria-expanded={importing} onClick={() => setImporting(!importing)}><span className="avatar"><Icon name="file" /></span><span><b>Import your team</b><small>Spreadsheet, PDF{claude?.images ? ", photo" : ""} or pasted list</small></span></button>
-        </div>
-        {importing && <ImportTeam staff={staff} claude={claude} add={(l) => { addPeople(l); setImporting(false); }} />}
-        {staff.length > 0 && <p className="card names"><b>{staff.length} on the team</b> {staff.slice(0, 12).map((p) => p.name).join(", ")}{staff.length > 12 && ` and ${staff.length - 12} more`}</p>}
-        <div className="row">
-          <button className="secondary" onClick={back}>Back</button>
-          <button className={staff.length ? "primary" : "secondary"} onClick={done}>{staff.length ? "Finish" : "Skip for now"}</button>
-        </div>
+    <main className="wrap narrow setup">
+      <h1>Your team. <span>Who works at {restaurant}?</span></h1>
+      <div className="choices">
+        <button onClick={addOne}><b>Build your team</b><small>Add people one at a time</small><Icon name="plus" /></button>
+        <button aria-expanded={importing} onClick={() => setImporting(!importing)}><b>Import your team</b><small>Spreadsheet, PDF{claude?.images ? ", photo" : ""} or pasted list</small><Icon name="file" /></button>
+      </div>
+      {importing && <ImportTeam staff={staff} claude={claude} add={(l) => { addPeople(l); setImporting(false); }} />}
+      {staff.length > 0 && <p className="names"><b>{staff.length} on the team</b> {staff.slice(0, 12).map((p) => p.name).join(", ")}{staff.length > 12 && ` and ${staff.length - 12} more`}</p>}
+      <div className="row">
         {!staff.length && <button className="link" onClick={loadSample}>Try it with made-up people</button>}
-      </main>
-    </>
+        <button className="secondary" onClick={back}>Back</button>
+        <button className={staff.length ? "primary" : "secondary"} onClick={done}>{staff.length ? "Finish" : "Skip for now"}</button>
+      </div>
+    </main>
   );
 }

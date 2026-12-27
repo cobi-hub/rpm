@@ -18,3 +18,11 @@
 - **The assistant opens forms, it does not save them.** Write-ups and new people wait for a tap on Save. Anything it does change can be undone.
 - **Simple requests never wait for Claude.** "Write up Juan" and "open the schedule" are read on the device (`intents.ts`). Questions and longer requests go to Claude.
 - **Everything stored is limited to the owner and editors**, because it holds pay rates and write-ups. No Social Security or bank numbers are collected.
+
+## Look and setup (Dec 27, 2026, from Cobi)
+
+- The app should feel like buying from the Apple Store: clean and slick. White space, large Helvetica Neue, big choices, one clear action. Black is ink and buttons; orange only marks something to look at. We take the feel, none of Apple's assets or wording. Always light, whatever the device setting.
+- Setup opens on a black screen with white words ("Welcome." then "Let's set up your restaurant."), which opens into a white screen: upload a document, or restaurant name, address and EIN.
+- Never ask what an earlier answer already says. The address is required and decides the wage rules (`places.ts`), so there is no "Where is the restaurant?".
+- Pay schedule is never asked. It is preset to weekly and can be overridden. Weekly is what New York generally requires for restaurant staff (dol.ny.gov/frequency-pay-faq) and always satisfies California's twice a month (dir.ca.gov/dlse/FAQ_PayDays.htm). An override that may break New York's rule shows a warning.
+- Address lookup runs through the viewer's own Firecrawl connection, after a pause in typing. Without it, the full address can be typed.

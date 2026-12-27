@@ -179,8 +179,9 @@ function Grid(p: Props) {
               const have = dayCost(i);
               return (
                 <th key={d} scope="col">
-                  <b>{d}</b> {+addDays(view.ctx.weekStart, i).slice(8)}
-                  <small className={open ? "" : "ok"}>{open + have === 0 ? "Closed" : open ? `${open} open` : "Full"}</small>
+                  <span>{d}</span>
+                  <b>{+addDays(view.ctx.weekStart, i).slice(8)}</b>
+                  <small>{open + have === 0 ? "Closed" : open ? `${open} open` : "Full"}</small>
                 </th>
               );
             })}
@@ -340,7 +341,6 @@ function Picker({ view, selection, select, saveWeek }: Props & { selection: Excl
   const row = (c: Candidate, best: boolean) => (
     <li key={c.employeeId}>
       <button className="pick" onClick={() => pick(c)} disabled={c.status === "booked"}>
-        <span className="avatar" aria-hidden="true">{name(c.employeeId).slice(0, 1)}</span>
         <span className="who">
           <b>{name(c.employeeId)}</b>
           <small className={c.status === "ok" ? "" : "warn"}>

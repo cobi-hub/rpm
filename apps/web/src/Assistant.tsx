@@ -16,7 +16,7 @@ export interface Actions {
   go: (s: Screen) => void;
   openWriteup: (d: Partial<WriteupDraft>) => void;
   openPerson: (d: Partial<PersonDraft>) => void;
-  /** null while setting up the company is still to do. */
+  /** null until setup is finished. */
   fillWeek: (() => string) | null;
   fillCompany: ((d: Partial<CompanyDraft>) => void) | null;
   /** What Claude is told about the restaurant right now. */
@@ -114,7 +114,7 @@ export function useAssistant(claude: Claude | null, actions: Actions): Assistant
     const s = { type: "string" };
     const a = now.current;
     const tools: Tool[] = a.fillCompany
-      ? [tool("fill_company", "Put company details the manager told you into the welcome form.", { companyName: s, ein: s, restaurant: s, address: s }, (i) => {
+      ? [tool("fill_company", "Put restaurant details the manager told you into the setup form. The address is looked up from the name or a partial address.", { companyName: s, ein: s, restaurant: s, address: s }, (i) => {
           now.current.fillCompany?.(Object.fromEntries(["companyName", "ein", "restaurant", "address"].flatMap((k) => (str(i[k], 200) ? [[k, str(i[k], 200)]] : []))));
           return "Filled in. The manager still has to check it and press Continue.";
         })]

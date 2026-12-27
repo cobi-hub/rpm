@@ -54,7 +54,6 @@ export function Team({ staff, view, draft, setDraft, save, loadSample, writeUp }
                 return (
                   <li key={p.id}>
                     <button onClick={() => edit(p)}>
-                      <span className="avatar" aria-hidden="true">{p.name.slice(0, 1)}</span>
                       <span className="who"><b>{p.name}</b><small>{p.roles.map((r) => `${roleName(r.roleId)} $${rate(rateOf(r))}`).join(" · ")}</small></span>
                       <span className="week" role="img" aria-label={`Works ${p.availableDays.map((d) => DAY[d]).join(", ")}`}>{DAY.map((d, i) => <i key={d} className={p.availableDays.includes(i as Weekday) ? "on" : ""}>{d[0]}</i>)}</span>
                       <span className={`load ${m?.overtime ? "warn" : ""}`}><b>{hrs(m?.worked ?? 0)}</b> of {p.maxWeeklyHours} hours</span>

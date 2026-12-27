@@ -49,7 +49,6 @@ export function Writeups({ staff, all, draft, setDraft, claude, restaurant, save
           <ul className="card roster">
             {all.map((w) => (
               <li key={w.id}><button onClick={() => setDraft(w)}>
-                <span className="avatar" aria-hidden="true">{w.name.slice(0, 1)}</span>
                 <span className="who"><b>{w.name}</b><small>{shortDate(w.date)} · {w.reason || "No reason set"}</small></span>
                 <span className={`state ${w.given ? "ok" : "warn"}`}>{w.given ? "Discussed" : "Not discussed yet"}</span>
               </button></li>

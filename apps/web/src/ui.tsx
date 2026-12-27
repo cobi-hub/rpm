@@ -33,7 +33,7 @@ export function Segmented<T extends string>({ label, value, options, onChange }:
   return (
     <div className="seg" role="group" aria-label={label}>
       {options.map((o) => (
-        <button key={o.id} aria-pressed={o.id === value} onClick={() => o.id !== value && onChange(o.id)}>
+        <button type="button" key={o.id} aria-pressed={o.id === value} onClick={() => o.id !== value && onChange(o.id)}>
           {o.label}
         </button>
       ))}
@@ -61,8 +61,8 @@ export function FilePick({ label, hint, accept, busy, busyLabel, onFile }: { lab
       onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
       onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files[0]; if (f && !busy) onFile(f); }}>
       <input type="file" accept={accept} disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onFile(f); }} />
-      <Icon name="file" />
       <span><b>{busy ? busyLabel : label}</b><small>{hint}</small></span>
+      <Icon name="file" />
     </label>
   );
 }
