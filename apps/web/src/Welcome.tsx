@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { whyNot, type Claude } from "./claude.js";
 import { ACCEPT, UnreadableFile, readFile } from "./files.js";
+import { LogoProblem, readLogo, type Logo } from "./logo.js";
 import { PLACES, formatEin, type Company, type Setup } from "./model.js";
 import { payWarning, placeOf, useLookup, type Found } from "./places.js";
-import { FilePick, Segmented } from "./ui.js";
+import { FilePick, Icon, Segmented } from "./ui.js";
 
 export interface CompanyDraft {
   /** Legal name. Only shown once a document or an earlier answer supplied one, or when editing. */
@@ -27,7 +28,8 @@ const PAY = [{ id: "week", label: "Every week" }, { id: "two weeks", label: "Eve
 const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /** The company details. Used once in setup, and again whenever someone edits them. */
-export function CompanyForm({ draft: d, setDraft, claude, submitLabel, onSubmit, full = false }: {
+export function CompanyForm({ draft: d, setDraft, claude, submitLabel, onSubmit, logo, setLogo, full = false }: {
+  logo: Logo | null; setLogo: (l: Logo | null) => void;
   draft: CompanyDraft; setDraft: (d: CompanyDraft) => void; claude: Claude | null; submitLabel: string; full?: boolean;
   onSubmit: (setup: Omit<Setup, "step">, company: Company) => void;
 }) {
@@ -118,6 +120,7 @@ export function CompanyForm({ draft: d, setDraft, claude, submitLabel, onSubmit,
         { ein: d.ein, address: typed, payEvery: every, payChosen: d.pay !== null },
       );
     }}>
+      <LogoPick logo={logo} setLogo={setLogo} />
       {claude && (
         <FilePick accept={ACCEPT} busy={reading} busyLabel="Reading your document…" label="Upload a document" hint="Your EIN letter, a W-9 or a payroll report. A photo works too." onFile={(f) => void upload(f)} />
       )}
@@ -154,5 +157,30 @@ export function CompanyForm({ draft: d, setDraft, claude, submitLabel, onSubmit,
       )}
       <button className="primary big" type="submit" disabled={reading}>{submitLabel}</button>
     </form>
+  );
+}
+
+/** Optional. Saved as soon as it is picked, so it shows at the top straight away. */
+function LogoPick({ logo, setLogo }: { logo: Logo | null; setLogo: (l: Logo | null) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const pick = async (f: File) => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      setLogo(await readLogo(f));
+    } catch (e) {
+      setProblem(e instanceof LogoProblem ? e.message : "That file couldn't be used. Try a PNG or JPG.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className={`logopick ${logo ? "has" : ""}`}>
+      {logo && <img className={logo.onBlack ? "on-black" : ""} src={logo.src} alt="Your logo" />}
+      <FilePick accept="image/*" busy={busy} busyLabel="Adding your logo…" label={logo ? "Change your logo" : "Add your logo"} hint={logo ? "It shows at the top of every screen." : "If you want. PNG, JPG or SVG."} onFile={(f) => void pick(f)} />
+      {logo && <button type="button" className="round" aria-label="Remove logo" onClick={() => setLogo(null)}><Icon name="close" /></button>}
+      {problem && <p className="note bad" role="alert">{problem}</p>}
+    </div>
   );
 }

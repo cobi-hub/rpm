@@ -5,6 +5,7 @@ import { Budget } from "./Budget.js";
 import { useClaude } from "./claude.js";
 import { Home } from "./Home.js";
 import { ImportTeam } from "./Import.js";
+import { asLogo, type Logo } from "./logo.js";
 import { SCREENS, type Screen } from "./intents.js";
 import {
   EMPTY_WEEK, HOUSE_ID, PLAN_NAMES, WORKBOOK, carryOver, dayDate, hrs, houseFor, localToday, nextMonday, planPath, roleName, usd, viewWeek, weekPath,
@@ -91,6 +92,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
   const weekOf = useCallback((start: LocalDate): Week => (data.docs["weeks"]?.[`${HOUSE_ID}_${start}`] as unknown as Week) ?? EMPTY_WEEK, [data.docs]);
   const setup = data.docs["setup"]?.["main"] as unknown as Setup | undefined;
   const company = data.docs["company"]?.["main"] as unknown as Company | undefined;
+  const logo = useMemo(() => asLogo(data.docs["setup"]?.["logo"]), [data.docs]);
   const house = useMemo(() => houseFor(setup ?? DEFAULT_SETUP), [setup]);
   const settingUp = setup?.step !== "done" || ui.stage !== null;
   const stage = settingUp ? ui.stage ?? "opening" : null;
@@ -154,6 +156,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
     data.save("setup/main", { ...s, step: setup?.step ?? "team" });
     patch({ company: null });
   };
+  const setLogo = (l: Logo | null) => commit(l ? "Logo added" : "Logo removed", [{ path: "setup/logo", data: l }]);
   const finishSetup = () => {
     if (setup) data.save("setup/main", { ...setup, step: "done" });
     patch({ stage: null });
@@ -203,7 +206,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
         <div className="wrap bar">
           <a className="brand" href="#home" aria-label="RPM, go to home">
             <b>RPM<i className="stop" /></b>
-            {setup && !stage && <small>{setup.restaurant}</small>}
+            {logo ? <img className={logo.onBlack ? "on-black" : ""} src={logo.src} alt={setup?.restaurant ?? "Your logo"} /> : setup && !stage && <small>{setup.restaurant}</small>}
           </a>
           {!stage && <nav aria-label="Main">
             {TABS.map((t) => (
@@ -237,7 +240,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
       ) : stage === "details" ? (
         <main className="wrap narrow setup">
           <h1>The basics. <span>You only do this once.</span></h1>
-          <CompanyForm draft={details} setDraft={(d) => patch({ company: d })} claude={claude} submitLabel="Continue" onSubmit={(s, c) => { saveCompany(s, c); patch({ stage: "team" }); scrollTo(0, 0); }} />
+          <CompanyForm logo={logo} setLogo={setLogo} draft={details} setDraft={(d) => patch({ company: d })} claude={claude} submitLabel="Continue" onSubmit={(s, c) => { saveCompany(s, c); patch({ stage: "team" }); scrollTo(0, 0); }} />
         </main>
       ) : stage === "team" || !setup ? (
         <TeamStep
@@ -270,7 +273,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
         <>
           <section className="hero slim"><div className="wrap narrow"><h1>Company details</h1></div></section>
           <main className="wrap narrow"><CompanyForm
-            full draft={details} setDraft={(d) => patch({ company: d })} claude={claude} submitLabel="Save"
+            full logo={logo} setLogo={setLogo} draft={details} setDraft={(d) => patch({ company: d })} claude={claude} submitLabel="Save"
             onSubmit={(s, c) => { saveCompany(s, c); setToast({ text: "Company details saved", undoable: false }); go("home"); }}
           />
           <button className="link" onClick={() => patch({ stage: "opening" })}>Go through setup again</button></main>
