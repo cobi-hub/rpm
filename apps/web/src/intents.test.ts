@@ -26,6 +26,12 @@ describe("saying what you need", () => {
     expect(matchPeople("Jon", team).map((x) => x.name)).toEqual(["John Park"]);
     expect(matchPeople("Zed", team)).toEqual([]);
   });
+  it("opens someone's file", () => {
+    for (const s of ["Show me Juan", "Open Juan's file", "Pull up José", "look up John's full file"]) expect(readIntent(s, team), s).toMatchObject({ kind: "person" });
+    expect(readIntent("Open Ana's file", team)).toBeNull();
+    expect(readIntent("show me the schedule", team)).toEqual({ kind: "go", screen: "schedule" });
+    expect(readIntent("create a budget", team)).toEqual({ kind: "go", screen: "budget" });
+  });
   it("goes to screens, and leaves questions to Claude", () => {
     expect(readIntent("Schedule my team", team)).toEqual({ kind: "go", screen: "schedule" });
     expect(readIntent("take me to the budget", team)).toEqual({ kind: "go", screen: "budget" });

@@ -34,8 +34,8 @@ export interface Location {
 export interface Employee {
   id: string;
   name: string;
-  /** Roles this person can work, with optional per-person rate. */
-  roles: ReadonlyArray<{ roleId: string; rateCents?: Cents }>;
+  /** Roles this person can work, with optional per-person rate and tipped status. Both default to the role's. */
+  roles: ReadonlyArray<{ roleId: string; rateCents?: Cents; tipped?: boolean }>;
   preferredLanguage?: string;
 }
 

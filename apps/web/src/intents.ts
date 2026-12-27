@@ -1,12 +1,13 @@
 import type { StaffMember } from "@rpm/core";
 
-export const SCREENS = ["home", "schedule", "team", "budget", "writeups", "import", "company"] as const;
+export const SCREENS = ["home", "schedule", "team", "budget", "writeups", "import", "company", "positions"] as const;
 export type Screen = (typeof SCREENS)[number];
 
 export type Intent =
   | { kind: "writeup"; name: string; people: StaffMember[]; details: string }
   | { kind: "go"; screen: Screen }
-  | { kind: "add" };
+  | { kind: "add" }
+  | { kind: "person"; person: StaffMember };
 
 const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z\s'-]/g, "").replace(/\s+/g, " ").trim();
 
@@ -65,6 +66,7 @@ const GO: [RegExp, Screen][] = [
   [/\bimport\b|\bupload (my|the|our) (team|staff|roster)/, "import"],
   [/\bwrite[\s-]?ups\b/, "writeups"],
   [/\bcompany (details|info|information|settings)\b|\bein\b/, "company"],
+  [/\b(positions|job titles|pay rates|hourly rates)\b/, "positions"],
   [/\bbudget\b/, "budget"],
   [/\bschedul(e|ing)\b/, "schedule"],
   [/\b(team|staff|roster)\b/, "team"],
@@ -82,6 +84,9 @@ export function readIntent(text: string, staff: readonly StaffMember[]): Intent 
   if (t.split(" ").length > 8 || /\b(how|what|why|who|when|which|fill|copy|did|does|is|are|cost|over)\b/.test(t)) return null;
   if (/\b(add|hire)\b.*\b(someone|somebody|person|employee|new hire)\b/.test(t)) return { kind: "add" };
   if (/\badd\b|\bhire\b/.test(t)) return null;
+  const asked = /^(?:please )?(?:open|show|pull up|look up|find|see|go to)(?: me| up)? (.+?)(?:'?s)?(?: (?:whole |full )?(?:file|profile|info|page))?$/.exec(t)?.[1];
+  const found = asked ? matchPeople(asked, staff) : [];
+  if (found.length === 1) return { kind: "person", person: found[0]! };
   const go = GO.find(([re]) => re.test(t));
-  return go && (/\b(go|open|show|take|see|manage|need|want|schedule|build|lets|import|upload|back)\b/.test(t) || t.split(" ").length <= 2) ? { kind: "go", screen: go[1] } : null;
+  return go && (/\b(go|open|show|take|see|manage|need|want|schedule|build|lets|import|upload|back|create|make|set)\b/.test(t) || t.split(" ").length <= 2) ? { kind: "go", screen: go[1] } : null;
 }

@@ -26,3 +26,14 @@
 - Never ask what an earlier answer already says. The address is required and decides the wage rules (`places.ts`), so there is no "Where is the restaurant?".
 - Pay schedule is never asked. It is preset to weekly and can be overridden. Weekly is what New York generally requires for restaurant staff (dol.ny.gov/frequency-pay-faq) and always satisfies California's twice a month (dir.ca.gov/dlse/FAQ_PayDays.htm). An override that may break New York's rule shows a warning.
 - Address lookup runs through the viewer's own Firecrawl connection, after a pause in typing. Without it, the full address can be typed.
+
+## Positions, people files and budget (Dec 27, 2026, from Cobi)
+
+- The logo is optional, on the first white setup screen, and shows in the top bar.
+- Positions and hourly rates come before the team. Names are the restaurant's own: pick a suggestion or type one (`positions.ts`).
+- Adding a person: position, then the rate fills in, then "Are they tipped?".
+- From Team, a click opens the person's full file. From the schedule and budget, a click opens a quick card (photo, days, hours, pay), and one more opens the full file.
+- The file follows the wireframes. Hours worked, tips, pay statements and on-time record are left out until there is a time clock and payroll. Documents are tracked, not stored.
+- The budget is "Create a budget" and starts blank. The ALBA LA workbook numbers are one click away.
+- "Start over" on home clears everything, after a confirmation, and can be undone.
+- Sales are typed in until Toast is connected. Projection (`sales.ts`): the same week last year if entered, else the ALBA LA 2025 actuals, else the 2026 plan; times the recent trend; times the manager's own percentage for market factors. Holidays are flagged, not priced in. Both projection workbooks hold Cucina Alba LA's 2025 actuals, so Alba NY has a plan only.

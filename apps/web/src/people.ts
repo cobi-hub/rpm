@@ -1,5 +1,5 @@
 import type { StaffMember } from "@rpm/core";
-import { ROLES } from "./model.js";
+import { ROLES, matchRole } from "./positions.js";
 
 /** One line of an import, shown for review before anything is saved. */
 export interface ImportRow {
@@ -11,18 +11,6 @@ export interface ImportRow {
   rate: string;
   include: boolean;
 }
-
-const MATCH: [RegExp, string][] = [
-  [/\b(asst|assistant|busser|bus ?person|back ?server|back ?waiter)\b/, "asst"],
-  [/\bcaptains?\b/, "captain"],
-  [/\b(host|hostess|hosts|reservationist|maitre ?d'?)\b/, "host"],
-  [/\b(bartenders?|mixologist)\b/, "bartender"],
-  [/\brunners?\b/, "runner"],
-  [/\bpolishers?\b/, "polisher"],
-  [/\b(somms?|sommeliers?)\b/, "somm"],
-];
-/** "" when it isn't a front of house position we schedule yet. A plain "server" is left for a person to decide. */
-export const matchRole = (job: string): string => MATCH.find(([re]) => re.test(job.toLowerCase()))?.[1] ?? "";
 
 const money = (s: string) => {
   const n = Number(s.replace(/[$,\s]|\/?\s*(hr|hour)\.?$/gi, ""));
@@ -56,9 +44,10 @@ export function peopleFromTable(rows: string[][]): { name: string; job: string; 
       .map((r) => ({ name: full >= 0 ? at(r, full) : `${at(r, first)} ${at(r, last)}`.trim(), job: at(r, job), rate: at(r, rate) }))
       .filter((p) => /[a-z]/i.test(p.name) && !/^(sub)?total/i.test(p.name));
   }
-  // No header: accept "Name, position, rate" lines when every line fits.
+  // No header: accept "Name, position, rate" lines when every line fits and at least one job or rate is recognizable.
   const plain = rows.map((r) => ({ name: r[0] ?? "", job: r[1] ?? "", rate: r[2] ?? "" }));
-  return plain.length && plain.every((p) => /[a-z]/i.test(p.name) && matchRole(p.job)) ? plain : null;
+  const fits = rows.every((r) => r.length <= 3) && plain.every((p) => /[a-z]/i.test(p.name) && (matchRole(p.job) || (/^[\p{L} '’/&-]{2,40}$/u.test(p.job.trim()) && money(p.rate))));
+  return plain.length && fits ? plain : null;
 }
 
 /** Lines for the same person become one person with several positions. */

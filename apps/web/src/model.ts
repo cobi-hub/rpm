@@ -1,7 +1,8 @@
 import {
-  LOCAL_MINIMUM_WAGES, addDays, albaLAFohCurrent, albaLAFohNew, at, bestOvertimeFix, evaluateSchedule, foHRoles, openSlots, rankCandidates, templateCost, weekdayOf,
-  type AssignedShift, type Flag, type JurisdictionCode, type LaborTemplate, type LocalDate, type Location, type OpenSlot, type Role, type StaffingContext, type StaffMember,
+  LOCAL_MINIMUM_WAGES, addDays, albaLAFohCurrent, albaLAFohNew, at, bestOvertimeFix, evaluateSchedule, openSlots, rankCandidates, templateCost, weekdayOf,
+  type AssignedShift, type Flag, type JurisdictionCode, type LaborTemplate, type LocalDate, type Location, type OpenSlot, type StaffingContext, type StaffMember,
 } from "@rpm/core";
+import { ALL_ROLES, ROLES, isBlank } from "./positions.js";
 
 /** One restaurant for now. Paths already carry its id, so a second one is a new id, not a new layout. */
 export const HOUSE_ID = "main";
@@ -47,9 +48,7 @@ export function formatEin(text: string): string {
   return d.length > 2 ? `${d.slice(0, 2)}-${d.slice(2)}` : d;
 }
 
-/** Dishwashers are back of house; this first version schedules the front. */
-export const ROLES: readonly Role[] = foHRoles.filter((r) => r.department === "FOH");
-export const roleName = (id: string) => ROLES.find((r) => r.id === id)?.name ?? id;
+export { ALL_ROLES, BLANK_BUDGET, DEFAULT_POSITIONS, ROLES, roleName } from "./positions.js";
 
 export type PlanId = "current" | "new";
 export const PLAN_NAMES: Record<PlanId, string> = { current: "Current plan", new: "New plan" };
@@ -109,6 +108,8 @@ export interface WeekView {
   open: OpenSlot[];
   slots: number;
   budgetCents: number;
+  /** Nobody has said yet how many people a day needs. */
+  noBudget: boolean;
   budgetByDay: number[];
   /** Named shifts only. */
   namedCents: number;
@@ -122,12 +123,12 @@ export interface WeekView {
 }
 
 export function viewWeek(house: Location, weekStart: LocalDate, week: Week, template: LaborTemplate, staff: readonly StaffMember[]): WeekView {
-  const ctx: StaffingContext = { location: house, weekStart, roles: foHRoles, staff, template };
+  const ctx: StaffingContext = { location: house, weekStart, roles: ALL_ROLES, staff, template };
   const { shifts } = week;
   const open = openSlots(template, weekStart, shifts);
   const cost = templateCost(template);
   const run = (list: Parameters<typeof evaluateSchedule>[0]["shifts"]) =>
-    evaluateSchedule({ location: house, weekStart, roles: foHRoles, employees: staff, shifts: list, budgetCents: cost.hourlyCents });
+    evaluateSchedule({ location: house, weekStart, roles: ALL_ROLES, employees: staff, shifts: list, budgetCents: cost.hourlyCents });
   const all = run([...shifts, ...open]);
   const named = run(shifts);
   const name = (id: string) => staff.find((p) => p.id === id)?.name ?? "Someone who left";
@@ -150,7 +151,8 @@ export function viewWeek(house: Location, weekStart: LocalDate, week: Week, temp
     if (f.kind === "SPREAD_OF_HOURS") fixes.push({ kind: "spread", key: `sh${f.employeeId}${f.date}`, who: name(f.employeeId), date: f.date, costCents: f.premiumCents });
     if (f.kind === "SPLIT_SHIFT" && f.premiumCents > 0) fixes.push({ kind: "split", key: `sp${f.employeeId}${f.date}`, who: name(f.employeeId), date: f.date, costCents: f.premiumCents });
   }
-  for (const line of template.lines) {
+  const noBudget = isBlank(template);
+  for (const line of noBudget ? [] : template.lines) {
     for (const dp of template.dayparts) {
       const need = dp.hours > 0 ? line.headcount[dp.id] ?? 0 : 0;
       const have = shifts.filter((s) => s.daypartId === dp.id && s.roleId === line.roleId).length;
@@ -158,7 +160,7 @@ export function viewWeek(house: Location, weekStart: LocalDate, week: Week, temp
     }
   }
   const over = all.scheduledCents - cost.hourlyCents;
-  if (over > 0) fixes.push({ kind: "over", key: "over", byCents: over });
+  if (over > 0 && !noBudget) fixes.push({ kind: "over", key: "over", byCents: over });
   if (open.length) {
     const groups = new Map(open.map((s) => [`${s.daypartId}|${s.roleId}`, s]));
     fixes.push({
@@ -169,7 +171,7 @@ export function viewWeek(house: Location, weekStart: LocalDate, week: Week, temp
   }
 
   return {
-    ctx, week, open, fixes,
+    ctx, week, open, fixes, noBudget,
     slots: open.length + shifts.length,
     budgetCents: cost.hourlyCents,
     budgetByDay: cost.byDay,

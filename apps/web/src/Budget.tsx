@@ -1,24 +1,28 @@
 import { useEffect, useState } from "react";
-import { templateCost, type Daypart, type LaborTemplate } from "@rpm/core";
-import { DAY, PLAN_NAMES, WORKBOOK, clock, roleName, usd, type PlanId } from "./model.js";
-import { Segmented } from "./ui.js";
+import { addDays, templateCost, type LaborTemplate, type LocalDate, type StaffMember } from "@rpm/core";
+import { DAY, PLAN_NAMES, WORKBOOK, clock, dayDate, mondayOf, localToday, roleName, shortDate, usd, type PlanId } from "./model.js";
+import { Avatar, type PersonFile } from "./Person.js";
+import { BLANK_BUDGET, fitTemplate, hasLunch, isBlank, openShifts, withLunch, withoutLunch } from "./positions.js";
+import { HISTORY, holidaysIn, project, timeOfYear, type HistoryId, type Sales } from "./sales.js";
+import { Icon, Panel, Segmented } from "./ui.js";
 
 /** Types freely, saves when you leave the box or press return. Anything that isn't a sensible number goes back. */
-function NumberBox({ value, max, decimals = false, label, tone = "", onSave }: { value: number; max: number; decimals?: boolean; label: string; tone?: string; onSave: (n: number) => void }) {
-  const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
+function NumberBox({ value, max, decimals = false, hint, label, tone = "", onSave }: { value: number | null; max: number; decimals?: boolean; hint?: string; label: string; tone?: string; onSave: (n: number) => void }) {
+  const show = value === null ? "" : max > 9999 ? value.toLocaleString("en-US") : String(value);
+  const [text, setText] = useState(show);
+  useEffect(() => setText(show), [show]);
   const done = () => {
-    const n = Number(text);
+    const n = Number(text.replace(/[$,\s]/g, ""));
     const good = text.trim() !== "" && n >= 0 && n <= max && (decimals || Number.isInteger(n));
     if (good && n !== value) onSave(n);
-    else setText(String(value));
+    else setText(show);
   };
   return (
-    <input className={`box ${tone}`} inputMode={decimals ? "decimal" : "numeric"} aria-label={label} value={text}
+    <input className={`box ${tone}`} inputMode={decimals ? "decimal" : "numeric"} aria-label={label} placeholder={hint} value={text}
       onChange={(e) => setText(e.target.value)} onFocus={(e) => e.target.select()} onBlur={done}
       onKeyDown={(e) => {
         if (e.key === "Enter") e.currentTarget.blur();
-        if (e.key === "Escape") setText(String(value));
+        if (e.key === "Escape") setText(show);
         if (!decimals && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
           e.preventDefault();
           setText((t) => String(Math.min(max, Math.max(0, (Number(t) || 0) + (e.key === "ArrowUp" ? 1 : -1)))));
@@ -27,68 +31,153 @@ function NumberBox({ value, max, decimals = false, label, tone = "", onSave }: {
   );
 }
 
-export function Budget({ planId, setPlanId, plan, save, reset }: {
-  planId: PlanId; setPlanId: (id: PlanId) => void; plan: (id: PlanId) => LaborTemplate;
-  save: (id: PlanId, t: LaborTemplate, label: string) => void; reset: (id: PlanId) => void;
-}) {
-  const t = plan(planId);
-  const otherId: PlanId = planId === "current" ? "new" : "current";
-  const other = plan(otherId);
-  const cost = templateCost(t);
-  const otherCost = templateCost(other);
-  const diff = cost.hourlyCents - otherCost.hourlyCents;
-  const changed = t !== WORKBOOK[planId];
-  const label = (d: Daypart) => d.label;
-  const otherName = PLAN_NAMES[otherId].toLowerCase();
+const TIMES = Array.from({ length: 36 }, (_, i) => `${String(6 + Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`).filter((t) => t < "24");
 
-  const heads = (roleId: string, dpId: string, n: number) =>
-    save(planId, { ...t, lines: t.lines.map((l) => (l.roleId === roleId ? { ...l, headcount: { ...l.headcount, [dpId]: n } } : l)) }, `${roleName(roleId)}, ${t.dayparts.find((d) => d.id === dpId)!.label}: ${n}`);
-  const hours = (dpId: string, n: number) =>
-    save(planId, { ...t, dayparts: t.dayparts.map((d) => (d.id === dpId ? { ...d, hours: n } : d)) }, `${t.dayparts.find((d) => d.id === dpId)!.label}: ${n} hour shifts`);
-  const pay = (roleId: string, dollars: number) =>
-    save(planId, { ...t, lines: t.lines.map((l) => (l.roleId === roleId ? { ...l, rateCents: Math.round(dollars * 100) } : l)) }, `${roleName(roleId)} budgeted at $${dollars}`);
+export function Budget({ planId, setPlanId, plan, hasSecond, weekStart, staff, openCard, sales, saveSales, save, remove }: {
+  planId: PlanId; setPlanId: (id: PlanId) => void; plan: (id: PlanId) => LaborTemplate; hasSecond: boolean; weekStart: LocalDate;
+  staff: StaffMember[]; openCard: (id: string) => void; sales: Sales; saveSales: (s: Sales, label: string) => void;
+  save: (id: PlanId, t: LaborTemplate, label: string) => void; remove: (id: PlanId) => void;
+}) {
+  const [who, setWho] = useState<string | null>(null);
+  const id: PlanId = hasSecond ? planId : "current";
+  const t = plan(id);
+  const other = hasSecond ? plan(id === "current" ? "new" : "current") : null;
+  const otherName = PLAN_NAMES[id === "current" ? "new" : "current"].toLowerCase();
+  const cost = templateCost(t);
+  const diff = other ? cost.hourlyCents - templateCost(other).hourlyCents : 0;
+  const blank = isBlank(t);
+  const lunch = hasLunch(t);
+  const dinner = t.dayparts.filter((d) => !d.id.endsWith("_LUNCH"));
+  const startOf = (list: typeof dinner) => list[0]?.start ?? "16:00";
+  const holds = (roleId: string) => staff.filter((p) => p.active && p.roles.some((r) => r.roleId === roleId));
+
+  const heads = (roleId: string, ids: string[], n: number, label: string) =>
+    save(id, { ...t, lines: t.lines.map((l) => (l.roleId === roleId ? { ...l, headcount: { ...l.headcount, ...Object.fromEntries(ids.map((x) => [x, n])) } } : l)) }, `${roleName(roleId)}, ${label}: ${n}`);
+  const hours = (ids: string[], n: number, label: string) => save(id, { ...t, dayparts: t.dayparts.map((d) => (ids.includes(d.id) ? { ...d, hours: n } : d)) }, `${label}: ${n} hour shifts`);
+  const start = (isLunch: boolean, time: string) => save(id, { ...t, dayparts: t.dayparts.map((d) => (d.id.endsWith("_LUNCH") === isLunch ? { ...d, start: time } : d)) }, `${isLunch ? "Lunch" : "Dinner"} starts at ${clock(time)}`);
+  /** The number every day shares, or null when they differ. */
+  const shared = (ns: number[]) => (ns.length && ns.every((n) => n === ns[0]) ? ns[0]! : null);
+  const all = t.dayparts.map((d) => d.id);
 
   return (
     <>
       <section className="hero slim">
         <div className="wrap hero-row">
           <div>
-            <h1>Staffing budget</h1>
-            <p>How many people each day should have. The schedule is built to these numbers.</p>
+            <h1>{blank ? "Create a budget" : "Your budget"}</h1>
+            <p>Say how many people each day needs. The schedule is built to these numbers.</p>
           </div>
-          <Segmented label="Plan" value={planId} onChange={setPlanId} options={(Object.keys(PLAN_NAMES) as PlanId[]).map((id) => ({ id, label: PLAN_NAMES[id] }))} />
+          {hasSecond && <Segmented label="Plan" value={id} onChange={setPlanId} options={(Object.keys(PLAN_NAMES) as PlanId[]).map((x) => ({ id: x, label: PLAN_NAMES[x] }))} />}
         </div>
       </section>
       <main className="wrap">
-        <div className="totals">
-          <div><span>Front of house, per week</span><b>{usd(cost.hourlyCents)}</b></div>
-          <div><span>Against the {otherName}</span><b className={diff > 0 ? "warn" : diff < 0 ? "ok" : ""}>{diff === 0 ? "Same" : `${usd(Math.abs(diff))} ${diff > 0 ? "more" : "less"}`}</b></div>
-          <div><span>Hours</span><b>{Object.values(cost.hoursByRole).reduce((a, b) => a + b, 0).toLocaleString("en-US")}</b></div>
-          {changed && <button className="secondary" onClick={() => reset(planId)}>Back to the workbook numbers</button>}
-        </div>
+        <SalesPanel sales={sales} save={saveSales} weekStart={weekStart} budgetCents={cost.hourlyCents} />
+        <div className="section-head"><h2>People each day</h2><b className="sum">{usd(cost.hourlyCents)}<small> a week{other ? diff === 0 ? `, same as the ${otherName}` : `, ${usd(Math.abs(diff))} ${diff > 0 ? "more" : "less"} than the ${otherName}` : ""}</small></b></div>
         <div className="card scroll">
           <table className="budget">
-            <thead><tr><th scope="col">Position</th>{t.dayparts.map((d) => <th key={d.id} scope="col">{label(d)}</th>)}<th scope="col">Rate</th><th scope="col" className="num">Week</th></tr></thead>
+            <thead><tr><th scope="col">Position</th><th scope="col">Every day</th>{t.dayparts.map((d) => <th key={d.id} scope="col">{d.label}</th>)}<th scope="col" className="num">Week</th></tr></thead>
             <tbody>
-              <tr className="sub"><th scope="row">Hours per shift</th>{t.dayparts.map((d) => <td key={d.id}><NumberBox value={d.hours} max={16} decimals label={`Hours per shift, ${label(d)}`} onSave={(n) => hours(d.id, n)} /></td>)}<td /><td /></tr>
               {t.lines.map((l) => (
                 <tr key={l.roleId}>
-                  <th scope="row">{roleName(l.roleId)}</th>
+                  <th scope="row">{roleName(l.roleId)}<button className="who-link" onClick={() => setWho(l.roleId)}>{holds(l.roleId).length ? `${holds(l.roleId).length} on the team` : "Nobody yet"}</button></th>
+                  <td className="every"><NumberBox value={shared(t.dayparts.filter((d) => d.hours > 0).map((d) => l.headcount[d.id] ?? 0))} max={40} hint="–" label={`${roleName(l.roleId)}, every day`} onSave={(v) => heads(l.roleId, all, v, "every day")} /></td>
                   {t.dayparts.map((d) => {
                     const n = l.headcount[d.id] ?? 0;
-                    const o = other.lines.find((x) => x.roleId === l.roleId)?.headcount[d.id] ?? 0;
-                    return <td key={d.id}><NumberBox value={n} max={40} tone={d.hours === 0 ? "faint" : n > o ? "up" : n < o ? "down" : ""} label={`${roleName(l.roleId)}, ${label(d)}`} onSave={(v) => heads(l.roleId, d.id, v)} /></td>;
+                    const o = other ? other.lines.find((x) => x.roleId === l.roleId)?.headcount[d.id] ?? 0 : n;
+                    return <td key={d.id}><NumberBox value={n} max={40} tone={d.hours === 0 || (!n && !o) ? "faint" : n > o ? "up" : n < o ? "down" : ""} label={`${roleName(l.roleId)}, ${d.label}`} onSave={(v) => heads(l.roleId, [d.id], v, d.label)} /></td>;
                   })}
-                  <td><span className="money">$<NumberBox value={l.rateCents / 100} max={200} decimals label={`${roleName(l.roleId)} rate`} onSave={(v) => pay(l.roleId, v)} /></span></td>
-                  <td className="num"><b>{usd(cost.byRole[l.roleId] ?? 0)}</b></td>
+                  <td className="num"><b>{usd(cost.byRole[l.roleId] ?? 0)}</b><small>${l.rateCents / 100} an hour</small></td>
                 </tr>
               ))}
+              <tr className="sub"><th scope="row">Hours per shift</th><td className="every"><NumberBox value={shared(t.dayparts.map((d) => d.hours))} max={16} decimals hint="–" label="Hours per shift, every day" onSave={(n) => hours(all, n, "Every day")} /></td>{t.dayparts.map((d) => <td key={d.id}><NumberBox value={d.hours} max={16} decimals label={`Hours per shift, ${d.label}`} onSave={(n) => hours([d.id], n, d.label)} /></td>)}<td /></tr>
             </tbody>
-            <tfoot><tr><th scope="row">Cost</th>{t.dayparts.map((d) => <td key={d.id}>{usd(cost.byDaypart[d.id] ?? 0)}</td>)}<td /><td className="num"><b>{usd(cost.hourlyCents)}</b></td></tr></tfoot>
+            <tfoot><tr><th scope="row">Cost</th><td className="every" />{t.dayparts.map((d) => <td key={d.id}>{usd(cost.byDaypart[d.id] ?? 0)}</td>)}<td className="num"><b>{usd(cost.hourlyCents)}</b></td></tr></tfoot>
           </table>
         </div>
-        <p className="note"><span className="key up">Black</span> is more people than the {otherName}, <span className="key down">orange</span> is fewer. Shifts start at {[...new Set(t.dayparts.filter((d) => d.hours > 0).map((d) => clock(d.start ?? "16:00")))].join(" or ")}. Starting numbers come from your ALBA LA 7 Day Schedule workbook. Shift leaders, {usd(cost.fixedCents)} a week, taxes and benefits sit outside this total.</p>
+        <div className="budget-tools">
+          <label className="plan">{lunch ? "Dinner starts" : "Shifts start"}<select value={startOf(dinner)} onChange={(e) => start(false, e.target.value)}>{TIMES.map((x) => <option key={x} value={x}>{clock(x)}</option>)}</select></label>
+          {lunch && <label className="plan">Lunch starts<select value={startOf(t.dayparts.filter((d) => d.id.endsWith("_LUNCH")))} onChange={(e) => start(true, e.target.value)}>{TIMES.map((x) => <option key={x} value={x}>{clock(x)}</option>)}</select></label>}
+          <button className="link" onClick={() => save(id, lunch ? withoutLunch(t) : withLunch(t), lunch ? "Lunch removed" : "Lunch added")}>{lunch ? "Remove lunch" : "Add lunch"}</button>
+          <a className="link" href="#positions">Change positions and pay</a>
+          {blank && !hasSecond && <button className="link" onClick={() => save(id, openShifts(fitTemplate(WORKBOOK.current)), "Started from the ALBA LA numbers")}>Start from the ALBA LA numbers</button>}
+          {!blank && !hasSecond && <button className="link" onClick={() => { save("new", { ...t }, "Second plan added"); setPlanId("new"); }}>Compare with a second plan</button>}
+          {hasSecond && <button className="link" onClick={() => { remove("new"); setPlanId("current"); }}>Remove the new plan</button>}
+          {!blank && <button className="link" onClick={() => save(id, fitTemplate(BLANK_BUDGET), "Budget cleared")}>Clear and start again</button>}
+        </div>
+        <p className="note">Hourly wages only. Salaries, taxes and benefits sit outside this total.</p>
       </main>
+      {who && (
+        <div className="over"><Panel title={roleName(who)} sub={`${holds(who).length} on the team`} onClose={() => setWho(null)}>
+          {holds(who).length ? <ul className="picks">{holds(who).map((p) => (
+            <li key={p.id}><button className="pick" onClick={() => { setWho(null); openCard(p.id); }}><Avatar p={p as PersonFile} /><span className="who"><b>{p.name}</b><small>{p.availableDays.length === 7 ? "Every day" : p.availableDays.map((d) => DAY[d]).join(", ")}</small></span><Icon name="right" /></button></li>
+          ))}</ul> : <p className="note">Nobody has this position yet. <a href="#team">Add someone on Team</a>.</p>}
+        </Panel></div>
+      )}
     </>
+  );
+}
+
+const AHEAD = 6;
+
+/** What came in, what's likely next, and what this budget would be as a share of it. */
+function SalesPanel({ sales, save, weekStart, budgetCents }: { sales: Sales; save: (s: Sales, label: string) => void; weekStart: LocalDate; budgetCents: number }) {
+  const [more, setMore] = useState(false);
+  const today = localToday();
+  // On Sunday the week is all but done. Any other day, the last full week is the one before.
+  const done = today === addDays(mondayOf(today), 6) ? mondayOf(today) : addDays(mondayOf(today), -7);
+  const next = project(sales, weekStart);
+  const share = (cents: number) => (budgetCents && cents ? `${((budgetCents / cents) * 100).toFixed(1)}%` : "–");
+  const enter = (week: LocalDate, dollars: number) => {
+    const { [week]: _old, ...rest } = sales.weeks;
+    save({ ...sales, weeks: dollars ? { ...rest, [week]: Math.round(dollars * 100) } : rest }, `Sales for the week of ${shortDate(week)} saved`);
+  };
+  const expect = (week: LocalDate, pct: number) => {
+    const { [week]: _old, ...rest } = sales.adjust ?? {};
+    save({ ...sales, adjust: pct ? { ...rest, [week]: pct } : rest }, `Week of ${shortDate(week)}: ${pct ? `${pct > 0 ? "+" : "−"}${Math.abs(pct)}%` : "no adjustment"}`);
+  };
+  const before = timeOfYear(sales, done);
+  const actual = sales.weeks[done];
+  const versus = actual && before ? Math.round((actual / before.cents - 1) * 100) : null;
+  const pct = next && Math.round((next.trend - 1) * 100);
+  return (
+    <section className="sales">
+      <div className="figures">
+        <div><span>Sales, week of {shortDate(done)}</span><label className="dollars">$<NumberBox value={actual ? Math.round(actual / 100) : null} max={5_000_000} hint="Enter" label={`Sales for the week of ${shortDate(done)}`} onSave={(n) => enter(done, n)} /></label><small>{versus !== null && before ? `${versus === 0 ? "Even" : `${Math.abs(versus)}% ${versus > 0 ? "up" : "down"}`} on ${before.from}` : before ? `${usd(before.cents)} was ${before.from}` : "What you took in"}</small></div>
+        <div><span>Projected, week of {shortDate(weekStart)}</span><b>{next ? usd(next.cents) : "–"}</b><small>{next ? `From ${next.base.from}${next.trendWeeks && pct ? `, running ${Math.abs(pct)}% ${pct > 0 ? "ahead" : "behind"}` : ""}` : "Enter last week's sales to see this"}</small></div>
+        <div><span>Hourly staff cost</span><b>{next ? share(next.cents) : "–"}</b><small>of projected sales</small></div>
+      </div>
+      {!sales.history && (
+        <div className="quick start"><span>Use past sales from</span>{(Object.keys(HISTORY) as HistoryId[]).map((h) => <button key={h} onClick={() => save({ ...sales, history: h }, `Using ${HISTORY[h].name} past sales`)}>{HISTORY[h].name}</button>)}</div>
+      )}
+      {next && (
+        <>
+          <h2>Look ahead</h2>
+          <div className="scroll"><table className="ahead">
+            <thead><tr><th scope="col">Week of</th><th scope="col">Time of year</th><th scope="col">You expect</th><th scope="col" className="num">Projected</th><th scope="col" className="num">Staff cost</th></tr></thead>
+            <tbody>{Array.from({ length: AHEAD }, (_, i) => addDays(weekStart, i * 7)).map((w) => {
+              const p = project(sales, w);
+              const days = holidaysIn(w);
+              const adj = sales.adjust?.[w] ?? 0;
+              return (
+                <tr key={w}>
+                  <th scope="row">{shortDate(w)}{days.map((h) => <small className="holiday" key={h.date}>{h.name}, {dayDate(h.date).slice(0, 3)}</small>)}</th>
+                  <td>{p ? usd(p.base.cents) : "–"}</td>
+                  <td><select aria-label={`What you expect for the week of ${shortDate(w)}`} value={adj} onChange={(e) => expect(w, Number(e.target.value))}>{[30, 20, 15, 10, 5, 0, -5, -10, -15, -20, -30, -50].map((n) => <option key={n} value={n}>{n ? `${n > 0 ? "+" : "−"}${Math.abs(n)}%` : "As usual"}</option>)}</select></td>
+                  <td className="num"><b>{p ? usd(p.cents) : "–"}</b></td>
+                  <td className="num">{p ? share(p.cents) : "–"}</td>
+                </tr>
+              );
+            })}</tbody>
+          </table></div>
+        </>
+      )}
+      <button className="link" aria-expanded={more} onClick={() => setMore(!more)}>{more ? "Hide past weeks" : "Enter past weeks"}</button>
+      {more && (
+        <div className="past">{Array.from({ length: 8 }, (_, i) => addDays(done, -7 * i)).map((w) => (
+          <label key={w}>{shortDate(w)}<span className="dollars">$<NumberBox value={sales.weeks[w] ? Math.round(sales.weeks[w]! / 100) : null} max={5_000_000} hint="–" label={`Sales for the week of ${shortDate(w)}, past weeks`} onSave={(n) => enter(w, n)} /></span></label>
+        ))}</div>
+      )}
+      {sales.history && <p className="note">Past sales: {HISTORY[sales.history].name}, from your 2026 Projected workbook. <button className="link" onClick={() => { const { history: _h, ...rest } = sales; save(rest, "Past sales removed"); }}>Change</button></p>}
+    </section>
   );
 }

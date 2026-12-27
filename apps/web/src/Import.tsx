@@ -4,6 +4,7 @@ import { newId } from "./App.js";
 import { whyNot, type Claude } from "./claude.js";
 import { ACCEPT, UnreadableFile, parseTable, readFile, type FileContent } from "./files.js";
 import { ROLES } from "./model.js";
+import { SUGGESTIONS, samePosition, type Position } from "./positions.js";
 import { peopleFromTable, toRow, toStaff, type ImportRow } from "./people.js";
 import { FilePick } from "./ui.js";
 
@@ -13,7 +14,7 @@ List every employee once per job they hold. Reply with only a JSON array of obje
 const isPerson = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && typeof (x as { name?: unknown }).name === "string";
 
 /** File or pasted list in, reviewed people out. Nothing is saved until the person presses Add. */
-export function ImportTeam({ staff, claude, add }: { staff: StaffMember[]; claude: Claude | null; add: (people: StaffMember[]) => void }) {
+export function ImportTeam({ staff, claude, add, addPositions }: { staff: StaffMember[]; claude: Claude | null; add: (people: StaffMember[]) => void; addPositions: (list: Position[]) => void }) {
   const [rows, setRows] = useState<ImportRow[] | null>(null);
   const [pasted, setPasted] = useState("");
   const [busy, setBusy] = useState(false);
@@ -43,10 +44,30 @@ export function ImportTeam({ staff, claude, add }: { staff: StaffMember[]; claud
     const edit = (key: number, p: Partial<ImportRow>) => setRows(rows.map((r) => (r.key === key ? { ...r, ...p } : r)));
     const people = toStaff(rows, newId);
     const unplaced = rows.filter((r) => !r.roleId).length;
+    // Jobs in the file that aren't positions here yet, each with the pay the file shows most.
+    const jobs = [...new Map(rows.filter((r) => !r.roleId && r.job).map((r) => [r.job.toLowerCase(), r.job])).values()].slice(0, 30);
+    const usual = (job: string) => {
+      const n = new Map<string, number>();
+      for (const r of rows) if (r.job.toLowerCase() === job.toLowerCase() && Number(r.rate) > 0) n.set(r.rate, (n.get(r.rate) ?? 0) + 1);
+      return Number([...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0);
+    };
+    const priced = jobs.filter((j) => usual(j) > 0);
+    const adopt = () => {
+      const made = priced.map((name): Position => {
+        const s = SUGGESTIONS.find((x) => samePosition(x.name, name) && !ROLES.some((r) => r.id === x.id));
+        return { id: s?.id ?? newId(), name, rateCents: Math.round(usual(name) * 100), tipped: s?.tipped ?? false, ...(s?.kitchen ? { kitchen: true } : {}) };
+      });
+      addPositions(made);
+      setRows(rows.map((r) => {
+        const p = !r.roleId && made.find((m) => m.name.toLowerCase() === r.job.toLowerCase());
+        return p ? { ...r, roleId: p.id, rate: r.rate || String(p.rateCents / 100), include: !staff.some((s) => s.active && s.name.toLowerCase() === r.name.toLowerCase()) } : r;
+      }));
+    };
     return (
       <div className="card importer">
         <h2>Check the list</h2>
-        <p className="note">Found {rows.length} {rows.length === 1 ? "person" : "people"}. Fix anything that looks off, then add them.{unplaced > 0 && ` ${unplaced} ${unplaced === 1 ? "has" : "have"} a job the schedule doesn't cover yet, such as kitchen. Pick a position to include them.`}</p>
+        <p className="note">Found {rows.length} {rows.length === 1 ? "person" : "people"}. Fix anything that looks off, then add them.{unplaced > 0 && ` ${unplaced} ${unplaced === 1 ? "has" : "have"} a job that isn't one of your positions. Pick a position to include them.`}</p>
+        {priced.length > 0 && <div className="row start"><button type="button" className="secondary" onClick={adopt}>Add {priced.length === 1 ? priced[0] : `these ${priced.length} jobs`} to my positions</button>{priced.length > 1 && <small>{priced.join(", ")}</small>}</div>}
         <ul className="review">
           {rows.map((r) => (
             <li key={r.key} className={r.include ? "" : "skip"}>

@@ -3,9 +3,9 @@ import { Talk, type Assistant } from "./Assistant.js";
 import { hrs, shortDate, usd, type WeekView } from "./model.js";
 import { Icon } from "./ui.js";
 
-export function Home({ it, view, people, writeups, canCopy, copyWeek, fillWeek, usePlan, newWriteup, nextWeek }: {
+export function Home({ it, view, people, writeups, canCopy, copyWeek, fillWeek, usePlan, newWriteup, startOver, nextWeek }: {
   it: Assistant; view: WeekView; people: number; writeups: { total: number; waiting: number }; nextWeek: LocalDate;
-  canCopy: boolean; copyWeek: () => void; fillWeek: () => void; usePlan: () => void; newWriteup: () => void;
+  canCopy: boolean; copyWeek: () => void; fillWeek: () => void; usePlan: (() => void) | null; newWriteup: () => void; startOver: () => void;
 }) {
   const hour = new Date().getHours();
   const open = view.open.length;
@@ -15,9 +15,9 @@ export function Home({ it, view, people, writeups, canCopy, copyWeek, fillWeek, 
     view.week.status === "set" ? `${week} is set` : !view.week.shifts.length ? `${week} hasn't been started` : open ? `${week}: ${open} open` : overtime ? `${week}: ${hrs(overtime)} hours of overtime` : `${week} is ready to set`;
   const tiles: { title: string; sub: string; href: string; warn?: boolean }[] = [
     { title: "Schedule your team", sub: schedule, href: "#schedule", warn: people > 0 && view.week.status !== "set" },
-    { title: "Manage your team", sub: people ? `${people} people` : "Nobody added yet", href: "#team", warn: !people },
+    { title: "Manage your team", sub: people ? (people === 1 ? "1 person" : `${people} people`) : "Nobody added yet", href: "#team", warn: !people },
     { title: "Write-ups", sub: writeups.waiting ? `${writeups.waiting} not discussed yet` : writeups.total ? `${writeups.total} on record` : "None on record", href: "#writeups", warn: writeups.waiting > 0 },
-    { title: "Staffing budget", sub: `${usd(view.budgetCents)} a week`, href: "#budget" },
+    { title: view.noBudget ? "Create a budget" : "Manage your budget", sub: view.noBudget ? "How many people each day needs" : `${usd(view.budgetCents)} a week`, href: "#budget" },
   ];
   return (
     <main className="wrap home">
@@ -34,11 +34,13 @@ export function Home({ it, view, people, writeups, canCopy, copyWeek, fillWeek, 
             <>
               <button onClick={fillWeek} disabled={!open || view.week.status === "set"}>Fill the week for me</button>
               {canCopy && <button onClick={copyWeek}>Copy last week</button>}
-              <button onClick={usePlan} disabled={view.week.status === "set"}>Try the {view.week.planId === "new" ? "current" : "new"} staffing plan</button>
+              {usePlan && <button onClick={usePlan} disabled={view.week.status === "set"}>Try the {view.week.planId === "new" ? "current" : "new"} staffing plan</button>}
             </>
           ) : <a href="#import">Import your team</a>}
           <button onClick={newWriteup}>Write someone up</button>
+          <a href="#positions">Positions and pay</a>
           <a href="#company">Company details</a>
+          <button onClick={startOver}>Start over</button>
         </div>
       </section>
     </main>

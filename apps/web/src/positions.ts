@@ -1,0 +1,123 @@
+import { foHRoles, type LaborTemplate, type Role } from "@rpm/core";
+
+/** A job at this restaurant, under the name this restaurant uses for it. */
+export interface Position {
+  id: string;
+  name: string;
+  rateCents: number;
+  tipped: boolean;
+  kitchen?: boolean;
+  /** Taken off the list. Kept so past schedules still show its name. */
+  removed?: boolean;
+}
+
+/** What a restaurant has until it sets its own: the front of house positions in the ALBA LA workbook. */
+export const DEFAULT_POSITIONS: readonly Position[] = foHRoles
+  .filter((r) => r.department === "FOH")
+  .map((r) => ({ id: r.id, name: r.name, rateCents: r.defaultRateCents, tipped: r.tipEligible }));
+
+/** null = no usual answer, so the app asks. */
+export interface Suggestion {
+  id: string;
+  name: string;
+  tipped: boolean | null;
+  kitchen?: boolean;
+}
+export const SUGGESTIONS: readonly Suggestion[] = [
+  { id: "server", name: "Server", tipped: true },
+  { id: "captain", name: "Captain", tipped: true },
+  { id: "asst", name: "Captain Assistant", tipped: true },
+  { id: "bartender", name: "Bartender", tipped: true },
+  { id: "barback", name: "Barback", tipped: true },
+  { id: "busser", name: "Busser", tipped: true },
+  { id: "runner", name: "Runner", tipped: true },
+  { id: "host", name: "Host", tipped: true },
+  { id: "somm", name: "Sommelier", tipped: true },
+  { id: "barista", name: "Barista", tipped: true },
+  { id: "maitred", name: "Maître d'", tipped: null },
+  { id: "polisher", name: "Polisher", tipped: null },
+  { id: "coat", name: "Coat Check", tipped: null },
+  { id: "linecook", name: "Line Cook", tipped: false, kitchen: true },
+  { id: "prepcook", name: "Prep Cook", tipped: false, kitchen: true },
+  { id: "pastry", name: "Pastry Cook", tipped: false, kitchen: true },
+  { id: "souschef", name: "Sous Chef", tipped: false, kitchen: true },
+  { id: "expo", name: "Expeditor", tipped: null, kitchen: true },
+  { id: "dish", name: "Dishwasher", tipped: false, kitchen: true },
+  { id: "porter", name: "Porter", tipped: false, kitchen: true },
+];
+
+const toRole = (p: Position): Role => ({ id: p.id, name: p.name, department: p.kitchen ? "BOH" : "FOH", defaultRateCents: p.rateCents, tipEligible: p.tipped });
+
+/** Positions people can be given now. App sets these before anything renders, so every screen reads the same list. */
+export let ROLES: readonly Role[] = DEFAULT_POSITIONS.map(toRole);
+/** Those, plus removed ones that old shifts may still use. */
+export let ALL_ROLES: readonly Role[] = ROLES;
+export function setPositions(list: readonly Position[]): void {
+  ALL_ROLES = list.map(toRole);
+  const gone = new Set(list.filter((p) => p.removed).map((p) => p.id));
+  ROLES = ALL_ROLES.filter((r) => !gone.has(r.id));
+}
+export const roleName = (id: string) => ALL_ROLES.find((r) => r.id === id)?.name ?? SUGGESTIONS.find((s) => s.id === id)?.name ?? id;
+
+export const samePosition = (a: string, b: string) => plainJob(a) === plainJob(b);
+const plainJob = (s: string) => s.normalize("NFD").toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim().replace(/s$/, "");
+
+/** Other names for the same job. The first id this restaurant has wins. */
+const MATCH: [RegExp, string[]][] = [
+  [/\b(busser|bus ?person)\b/, ["busser", "asst"]],
+  [/\b(asst|assistant|back ?server|back ?waiter)\b/, ["asst", "busser"]],
+  [/\bcaptains?\b/, ["captain"]],
+  [/\b(servers?|waiter|waitress)\b/, ["server"]],
+  [/\b(host|hostess|hosts|reservationist|maitre ?d'?)\b/, ["host"]],
+  [/\bbar ?backs?\b/, ["barback"]],
+  [/\b(bartenders?|mixologist)\b/, ["bartender"]],
+  [/\brunners?\b/, ["runner"]],
+  [/\bpolishers?\b/, ["polisher"]],
+  [/\b(somms?|sommeliers?)\b/, ["somm"]],
+  [/\bbaristas?\b/, ["barista"]],
+  [/\bprep\b/, ["prepcook"]],
+  [/\bpastry\b/, ["pastry"]],
+  [/\bsous\b/, ["souschef"]],
+  [/\b(line ?cook|cook)\b/, ["linecook"]],
+  [/\b(dish ?washer|steward)\b/, ["dish"]],
+  [/\bporters?\b/, ["porter"]],
+  [/\b(expo|expeditor|expediter)\b/, ["expo"]],
+];
+/** "" when it isn't one of this restaurant's positions. */
+export function matchRole(job: string): string {
+  const own = ROLES.find((r) => samePosition(r.name, job));
+  if (own) return own.id;
+  const hit = MATCH.find(([re]) => re.test(job.toLowerCase()));
+  return hit?.[1].find((id) => ROLES.some((r) => r.id === id)) ?? "";
+}
+
+/** A budget always covers exactly this restaurant's positions, at the rates set for them. */
+export const fitTemplate = (t: LaborTemplate): LaborTemplate => ({
+  ...t,
+  lines: ROLES.map((r) => ({ roleId: r.id, rateCents: r.defaultRateCents, headcount: t.lines.find((l) => l.roleId === r.id)?.headcount ?? {} })),
+});
+
+/** Seven dinners and nobody on them yet. */
+export const BLANK_BUDGET: LaborTemplate = {
+  id: "budget", locationId: "main", name: "Budget", lines: [],
+  dayparts: (["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const).map((label, day) => ({
+    id: label.toUpperCase() + (day > 4 ? "_PM" : ""), day: day as 0 | 1 | 2 | 3 | 4 | 5 | 6, label, hours: 8, start: "16:00",
+  })),
+};
+/** The ALBA LA budget, without the weekend daytime shifts it lists at zero hours. */
+export const openShifts = (t: LaborTemplate): LaborTemplate => ({ ...t, dayparts: t.dayparts.filter((d) => d.hours > 0).map((d) => ({ ...d, label: d.label.replace(/ PM$/, "") })) });
+const LUNCH = "_LUNCH";
+export const hasLunch = (t: LaborTemplate) => t.dayparts.some((d) => d.id.endsWith(LUNCH));
+export const withLunch = (t: LaborTemplate): LaborTemplate => ({
+  ...t,
+  dayparts: BLANK_BUDGET.dayparts.flatMap((b) => {
+    const dinner = t.dayparts.filter((d) => d.day === b.day);
+    return [{ id: b.label.toUpperCase() + LUNCH, day: b.day, label: `${b.label} lunch`, hours: 5, start: "11:00" }, ...dinner];
+  }),
+});
+export const withoutLunch = (t: LaborTemplate): LaborTemplate => ({
+  ...t,
+  dayparts: t.dayparts.filter((d) => !d.id.endsWith(LUNCH)),
+  lines: t.lines.map((l) => ({ ...l, headcount: Object.fromEntries(Object.entries(l.headcount).filter(([id]) => !id.endsWith(LUNCH))) })),
+});
+export const isBlank = (t: LaborTemplate) => !t.lines.some((l) => t.dayparts.some((d) => d.hours > 0 && (l.headcount[d.id] ?? 0) > 0));

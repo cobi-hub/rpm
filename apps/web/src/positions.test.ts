@@ -1,0 +1,46 @@
+import { templateCost } from "@rpm/core";
+import { afterEach, describe, expect, it } from "vitest";
+import { BLANK_BUDGET, DEFAULT_POSITIONS, ROLES, WORKBOOK } from "./model.js";
+import { ALL_ROLES, fitTemplate, hasLunch, isBlank, matchRole, openShifts, roleName, setPositions, withLunch, withoutLunch, type Position } from "./positions.js";
+
+const own: Position[] = [
+  { id: "server", name: "Front Waiter", rateCents: 1700, tipped: true },
+  { id: "x1", name: "Pasta Maker", rateCents: 2600, tipped: false, kitchen: true },
+  { id: "captain", name: "Captain", rateCents: 2100, tipped: true, removed: true },
+];
+afterEach(() => setPositions(DEFAULT_POSITIONS));
+
+describe("a restaurant's own positions", () => {
+  it("offers the current ones and still names removed ones", () => {
+    setPositions(own);
+    expect(ROLES.map((r) => r.name)).toEqual(["Front Waiter", "Pasta Maker"]);
+    expect(roleName("captain")).toBe("Captain");
+    // The person form tells current positions from removed ones by comparing the two lists.
+    expect(ALL_ROLES.filter((r) => ROLES.includes(r))).toHaveLength(2);
+  });
+  it("matches imported jobs to the names they use", () => {
+    setPositions(own);
+    expect(["front waiters", "Server", "pasta maker", "Captain", "Busser"].map(matchRole)).toEqual(["server", "server", "x1", "", ""]);
+  });
+  it("budgets exactly those positions at their rates", () => {
+    setPositions(own);
+    const t = fitTemplate(WORKBOOK.current);
+    expect(t.lines.map((l) => [l.roleId, l.rateCents])).toEqual([["server", 1700], ["x1", 2600]]);
+    expect(isBlank(t)).toBe(true);
+  });
+  it("costs the same without the empty daytime shifts", () => {
+    expect(templateCost(openShifts(fitTemplate(WORKBOOK.current))).hourlyCents).toBe(1_600_800);
+  });
+  it("leaves the workbook budget as it was", () => {
+    expect(templateCost(fitTemplate(WORKBOOK.current)).hourlyCents).toBe(1_600_800);
+  });
+});
+
+it("adds and removes lunch without touching dinner", () => {
+  const b = { ...fitTemplate(BLANK_BUDGET) };
+  expect(isBlank(b)).toBe(true);
+  const l = withLunch(b);
+  expect(l.dayparts).toHaveLength(14);
+  expect(hasLunch(l)).toBe(true);
+  expect(withoutLunch(l)).toEqual(b);
+});

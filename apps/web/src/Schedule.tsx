@@ -11,6 +11,9 @@ export type Selection = { kind: "new"; daypartId: string; roleId: string } | { k
 
 interface Props {
   view: WeekView;
+  /** There is a second budget to compare with. */
+  twoPlans: boolean;
+  openCard: (personId: string) => void;
   by: "position" | "person";
   setBy: (by: "position" | "person") => void;
   day: number;
@@ -66,24 +69,24 @@ export function Schedule(p: Props) {
           <div className="figures">
             <div>
               <span>Budget</span>
-              <b>{usd(view.budgetCents)}</b>
-              <small>{PLAN_NAMES[week.planId]}</small>
+              <b>{view.noBudget ? "Not set" : usd(view.budgetCents)}</b>
+              <small>{view.noBudget ? <a href="#budget">Create a budget</a> : p.twoPlans ? PLAN_NAMES[week.planId] : "for the week"}</small>
             </div>
             <div>
               <span>Scheduled</span>
               <b>{usd(view.namedCents)}</b>
               <small>{view.open.length ? `${usd(view.projectedCents)} once every slot is filled` : "Every slot filled"}</small>
             </div>
-            <div className={gap < 0 ? "bad" : ""}>
+            {!view.noBudget && <div className={gap < 0 ? "bad" : ""}>
               <span>{gap < 0 ? "Over budget" : "Room left"}</span>
               <b>{usd(Math.abs(gap))}</b>
               <small>{gap === 0 ? "Right on budget" : view.open.length ? "once every slot is filled" : "for the week"}</small>
-            </div>
-            <div className="fillbar">
+            </div>}
+            {!view.noBudget && <div className="fillbar">
               <span>Slots filled</span>
               <b>{named} <i>of {view.slots}</i></b>
               <div className="track" role="img" aria-label={`${pct}% filled`}><div style={{ width: `${pct}%` }} /></div>
-            </div>
+            </div>}
           </div>
         </div>
       </section>
@@ -92,12 +95,12 @@ export function Schedule(p: Props) {
         <div className="work">
           <div className="controls">
             <Segmented label="View" value={p.by} onChange={p.setBy} options={[{ id: "position", label: "By position" }, { id: "person", label: "By person" }]} />
-            <label className="plan">
+            {p.twoPlans && <label className="plan">
               <span className="wide">Staff to</span>
               <select aria-label="Staff to this plan" value={week.planId} onChange={(e) => p.saveWeek(`Now on the ${PLAN_NAMES[e.target.value as PlanId].toLowerCase()}`, { planId: e.target.value as PlanId })}>
                 {(Object.keys(PLAN_NAMES) as PlanId[]).map((id) => <option key={id} value={id}>{PLAN_NAMES[id]}</option>)}
               </select>
-            </label>
+            </label>}
           </div>
           {p.by === "person" ? <ByPerson {...p} /> : phone ? <DayView {...p} /> : <Grid {...p} />}
         </div>
@@ -196,7 +199,7 @@ function Grid(p: Props) {
               <tr key={r.id}>
                 <th scope="row">
                   {r.name}
-                  <small className={have > need ? "warn" : have === need ? "ok" : ""}>{have} of {need}</small>
+                  <small className={have > need ? "warn" : have === need ? "ok" : ""}>{need || have ? `${have} of ${need}` : "None budgeted"}</small>
                 </th>
                 {DAY.map((_, d) => <td key={d}><Cell {...p} roleId={r.id} day={d} /></td>)}
               </tr>
@@ -229,7 +232,8 @@ function DayView(p: Props) {
       <div className="card list">
         {ROLES.map((r) => {
           const c = cell(r.id, day);
-          if (!c.need && !c.shifts.length) return null;
+          const off = view.ctx.template.lines.some((l) => l.roleId === r.id && Object.values(l.headcount).some((n) => n > 0));
+          if (off && !c.need && !c.shifts.length) return null;
           return (
             <section key={r.id}>
               <h3>{r.name}<small className={c.shifts.length > c.need ? "warn" : c.open.length ? "" : "ok"}>{c.shifts.length} of {c.need}</small></h3>
@@ -242,7 +246,7 @@ function DayView(p: Props) {
   );
 }
 
-function ByPerson({ view, selection, select }: Props) {
+function ByPerson({ view, selection, select, openCard }: Props) {
   const people = view.ctx.staff.filter((s) => s.active || view.minutes.has(s.id));
   if (!people.length) return <div className="card empty">Nobody on the team yet.</div>;
   return (
@@ -256,7 +260,7 @@ function ByPerson({ view, selection, select }: Props) {
             const m = view.minutes.get(s.id);
             return (
               <tr key={s.id}>
-                <th scope="row">{s.name}<small>{s.roles.map((r) => roleName(r.roleId)).join(", ")}</small></th>
+                <th scope="row"><button className="name-link" onClick={() => openCard(s.id)}>{s.name}</button><small>{s.roles.map((r) => roleName(r.roleId)).join(", ")}</small></th>
                 {DAY.map((_, d) => {
                   const date = addDays(view.ctx.weekStart, d);
                   const mine = view.week.shifts.filter((x) => x.employeeId === s.id && dateOf(x.start) === date);
@@ -299,7 +303,7 @@ function endOf(d: Daypart): string {
   return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
 }
 
-function Picker({ view, selection, select, saveWeek }: Props & { selection: Exclude<Selection, { kind: "set" }> }) {
+function Picker({ view, selection, select, saveWeek, openCard }: Props & { selection: Exclude<Selection, { kind: "set" }> }) {
   const { week, ctx, open } = view;
   const [showAll, setShowAll] = useState(false);
   const shift = selection.kind === "shift" ? week.shifts.find((s) => s.id === selection.id) : undefined;
@@ -364,6 +368,7 @@ function Picker({ view, selection, select, saveWeek }: Props & { selection: Excl
         </button>
       )}
     >
+      {current && <button className="link" onClick={() => { select(null); openCard(current.id); }}>About {current.name}</button>}
       <div className="times">
         <label>In<select value={times.start} onChange={(e) => retime({ ...times, start: e.target.value })}>{TIMES.map((t) => <option key={t} value={t}>{clock(t)}</option>)}</select></label>
         <label>Out<select value={times.end} onChange={(e) => retime({ ...times, end: e.target.value })}>{TIMES.map((t) => <option key={t} value={t}>{clock(t)}</option>)}</select></label>
@@ -384,8 +389,8 @@ function SetPanel({ view, select, setWeek }: Props) {
   const ot = [...view.minutes.values()].reduce((n, m) => n + m.overtime, 0);
   const gap = view.budgetCents - view.projectedCents;
   const checks = [
-    { ok: !view.open.length, text: view.open.length ? `${view.open.length} slots still need a name` : "Every slot has a name" },
-    { ok: gap >= 0, text: gap >= 0 ? `${usd(gap)} inside budget` : `${usd(-gap)} over budget` },
+    { ok: !view.open.length && !view.noBudget, text: view.noBudget ? "No budget to check against yet" : view.open.length ? `${view.open.length} slots still need a name` : "Every slot has a name" },
+    ...(view.noBudget ? [] : [{ ok: gap >= 0, text: gap >= 0 ? `${usd(gap)} inside budget` : `${usd(-gap)} over budget` }]),
     { ok: !ot, text: ot ? `${hrs(ot)} hours of overtime` : "No overtime" },
     { ok: !view.blocked, text: view.blocked ? "Someone is booked twice at the same time" : "Nobody is booked twice" },
   ];
@@ -444,6 +449,8 @@ function Thinking({ view, previous, saveWeek, fill, select, loadSample, noTeam, 
       <h2>What to do next</h2>
       {noTeam ? (
         <Card tone="info" tag="Start here" title="Add your team first." body="Then their names show up here to schedule." action="Go to Team" onClick={() => (location.hash = "#team")} extra={<button className="link" onClick={loadSample}>Try it with sample people</button>} />
+      ) : view.noBudget ? (
+        <Card tone="info" tag="Next" title="Say how many people each day needs." body="Then the open shifts appear here, ready to fill." action="Create a budget" onClick={() => (location.hash = "#budget")} />
       ) : (
         <>
           {!shifts.length && previous.shifts.length > 0 && <Card tone="info" tag="Head start" title="Start from last week's names." body={`Copies ${previous.shifts.length} shifts to the same days.`} action="Copy last week" onClick={carry} />}
