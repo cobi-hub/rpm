@@ -1,0 +1,467 @@
+import { useMemo, useState } from "react";
+import { addDays, assign, dateOf, rankCandidates, weekdayOf, workedMinutes, type AssignedShift, type Candidate, type Daypart, type LocalDate } from "@rpm/core";
+import { newId } from "./App.js";
+import {
+  DAY, PLAN_NAMES, ROLES, carryOver, clock, dayDate, hrs, roleName, scheduleText, shiftTimes, shortDate, span, usd,
+  type Fix, type PlanId, type Week, type WeekView,
+} from "./model.js";
+import { Icon, Panel, Segmented, useMedia } from "./ui.js";
+
+export type Selection = { kind: "new"; daypartId: string; roleId: string } | { kind: "shift"; id: string } | { kind: "set" };
+
+interface Props {
+  view: WeekView;
+  by: "position" | "person";
+  setBy: (by: "position" | "person") => void;
+  day: number;
+  setDay: (d: number) => void;
+  goTo: (weekStart: LocalDate) => void;
+  previous: Week;
+  selection: Selection | null;
+  select: (s: Selection | null) => void;
+  saveWeek: (label: string, next: Partial<Week>) => void;
+  setWeek: () => void;
+  fill: () => void;
+  loadSample: () => void;
+  say: (text: string) => void;
+}
+
+export function Schedule(p: Props) {
+  const { view, selection, select } = p;
+  const { week, ctx } = view;
+  const phone = useMedia("(max-width: 819px)");
+  const start = ctx.weekStart;
+  const gap = view.budgetCents - view.projectedCents;
+  const named = week.shifts.length;
+  const pct = view.slots ? Math.round((named / view.slots) * 100) : 0;
+  const noTeam = !ctx.staff.some((s) => s.active);
+
+  const copy = () => {
+    navigator.clipboard.writeText(scheduleText(view)).then(
+      () => p.say("Copied. Paste it into a text or email"),
+      () => p.say("This browser blocked copying"),
+    );
+  };
+
+  return (
+    <>
+      <section className="hero">
+        <div className="wrap">
+          <div className="hero-row">
+            <div className="weeknav">
+              <button className="round" onClick={() => p.goTo(addDays(start, -7))} aria-label="Previous week"><Icon name="left" /></button>
+              <h1>
+                Week of {shortDate(start)}
+                <span className={`pill ${week.status}`}>{week.status === "set" ? "Set" : "Draft"}</span>
+              </h1>
+              <button className="round" onClick={() => p.goTo(addDays(start, 7))} aria-label="Next week"><Icon name="right" /></button>
+            </div>
+            <div className="hero-actions">
+              <button className="ghost" onClick={copy} disabled={!named}><Icon name="copy" />Copy</button>
+              <button className="primary light" onClick={() => select({ kind: "set" })} disabled={!named || week.status === "set"}>
+                {week.status === "set" ? "Schedule is set" : "Set schedule"}
+              </button>
+            </div>
+          </div>
+          <div className="figures">
+            <div>
+              <span>Budget</span>
+              <b>{usd(view.budgetCents)}</b>
+              <small>{PLAN_NAMES[week.planId]}</small>
+            </div>
+            <div>
+              <span>Scheduled</span>
+              <b>{usd(view.namedCents)}</b>
+              <small>{view.open.length ? `${usd(view.projectedCents)} once every slot is filled` : "Every slot filled"}</small>
+            </div>
+            <div className={gap < 0 ? "bad" : ""}>
+              <span>{gap < 0 ? "Over budget" : "Room left"}</span>
+              <b>{usd(Math.abs(gap))}</b>
+              <small>{gap === 0 ? "Right on budget" : view.open.length ? "once every slot is filled" : "for the week"}</small>
+            </div>
+            <div className="fillbar">
+              <span>Slots filled</span>
+              <b>{named} <i>of {view.slots}</i></b>
+              <div className="track" role="img" aria-label={`${pct}% filled`}><div style={{ width: `${pct}%` }} /></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <main className="wrap split">
+        <div className="work">
+          <div className="controls">
+            <Segmented label="View" value={p.by} onChange={p.setBy} options={[{ id: "position", label: "By position" }, { id: "person", label: "By person" }]} />
+            <label className="plan">
+              <span className="wide">Staff to</span>
+              <select aria-label="Staff to this plan" value={week.planId} onChange={(e) => p.saveWeek(`Now on the ${PLAN_NAMES[e.target.value as PlanId].toLowerCase()}`, { planId: e.target.value as PlanId })}>
+                {(Object.keys(PLAN_NAMES) as PlanId[]).map((id) => <option key={id} value={id}>{PLAN_NAMES[id]}</option>)}
+              </select>
+            </label>
+          </div>
+          {p.by === "person" ? <ByPerson {...p} /> : phone ? <DayView {...p} /> : <Grid {...p} />}
+        </div>
+        <aside className="side">
+          {selection?.kind === "set" ? <SetPanel {...p} /> : selection ? <Picker key={selection.kind === "shift" ? selection.id : `${selection.daypartId}${selection.roleId}`} {...p} selection={selection} /> : null}
+          <Thinking {...p} noTeam={noTeam} hidden={!!selection} />
+        </aside>
+      </main>
+    </>
+  );
+}
+
+/** One role on one day: names, open slots, and how that compares with the budget. */
+function useCell(view: WeekView) {
+  const { template, weekStart, staff } = view.ctx;
+  return (roleId: string, day: number) => {
+    const date = addDays(weekStart, day);
+    const dayparts = template.dayparts.filter((d) => d.day === day && d.hours > 0);
+    const line = template.lines.find((l) => l.roleId === roleId);
+    const need = dayparts.reduce((n, d) => n + (line?.headcount[d.id] ?? 0), 0);
+    const shifts = view.week.shifts
+      .filter((s) => s.roleId === roleId && dateOf(s.start) === date)
+      .sort((a, b) => a.start.localeCompare(b.start) || (staff.find((x) => x.id === a.employeeId)?.name ?? "").localeCompare(staff.find((x) => x.id === b.employeeId)?.name ?? ""));
+    const open = view.open.filter((s) => s.roleId === roleId && dateOf(s.start) === date);
+    return { date, dayparts, need, shifts, open };
+  };
+}
+
+function Name({ view, shift, selected, onClick }: { view: WeekView; shift: AssignedShift; selected: boolean; onClick: () => void }) {
+  const who = view.ctx.staff.find((x) => x.id === shift.employeeId);
+  const dp = view.ctx.template.dayparts.find((d) => d.id === shift.daypartId);
+  const usual = dp?.start && shift.start.endsWith(dp.start) && workedMinutes(shift) === dp.hours * 60;
+  const tone = !who?.active ? "bad" : view.overtimeIds.has(shift.employeeId) ? "warn" : "";
+  return (
+    <button className={`chip ${tone}`} aria-pressed={selected} onClick={onClick}>
+      {who?.name ?? "Unknown"}
+      {!usual && <small>{span(shift)}</small>}
+      {tone === "warn" && <small>Overtime</small>}
+      {tone === "bad" && <small>Left the team</small>}
+    </button>
+  );
+}
+
+function Cell({ view, roleId, day, selection, select }: Props & { roleId: string }) {
+  const c = useCell(view)(roleId, day);
+  if (!c.dayparts.length) return <span className="closed">Closed</span>;
+  const openByPart = c.dayparts.map((d) => ({ d, n: c.open.filter((s) => s.daypartId === d.id).length })).filter((x) => x.n);
+  const main = c.dayparts.at(-1)!;
+  return (
+    <div className="cell">
+      {c.shifts.map((s) => <Name key={s.id} view={view} shift={s} selected={selection?.kind === "shift" && selection.id === s.id} onClick={() => select({ kind: "shift", id: s.id })} />)}
+      {openByPart.map(({ d, n }) => (
+        <button key={d.id} className="chip open" aria-pressed={selection?.kind === "new" && selection.roleId === roleId && selection.daypartId === d.id} onClick={() => select({ kind: "new", daypartId: d.id, roleId })}>
+          {n === 1 ? "Open" : `${n} open`}
+          {c.dayparts.length > 1 && <small>{clock(d.start ?? "")}</small>}
+        </button>
+      ))}
+      {!c.open.length && (
+        <button className="add" onClick={() => select({ kind: "new", daypartId: main.id, roleId })} aria-label={`Add a ${roleName(roleId)} on ${DAY[day]}, past the budget`}>
+          <Icon name="plus" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Grid(p: Props) {
+  const { view } = p;
+  const cell = useCell(view);
+  const dayCost = (d: number) => view.week.shifts.filter((s) => weekdayOf(dateOf(s.start)) === d).length;
+  return (
+    <div className="card scroll">
+      <table className="grid">
+        <thead>
+          <tr>
+            <th scope="col">Position</th>
+            {DAY.map((d, i) => {
+              const open = view.open.filter((s) => weekdayOf(dateOf(s.start)) === i).length;
+              const have = dayCost(i);
+              return (
+                <th key={d} scope="col">
+                  <b>{d}</b> {+addDays(view.ctx.weekStart, i).slice(8)}
+                  <small className={open ? "" : "ok"}>{open + have === 0 ? "Closed" : open ? `${open} open` : "Full"}</small>
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+        <tbody>
+          {ROLES.map((r) => {
+            const cells = DAY.map((_, d) => cell(r.id, d));
+            const need = cells.reduce((n, c) => n + c.need, 0);
+            const have = cells.reduce((n, c) => n + c.shifts.length, 0);
+            return (
+              <tr key={r.id}>
+                <th scope="row">
+                  {r.name}
+                  <small className={have > need ? "warn" : have === need ? "ok" : ""}>{have} of {need}</small>
+                </th>
+                {DAY.map((_, d) => <td key={d}><Cell {...p} roleId={r.id} day={d} /></td>)}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** iPhone: one day at a time, big enough to tap. */
+function DayView(p: Props) {
+  const { view, day, setDay } = p;
+  const cell = useCell(view);
+  return (
+    <>
+      <div className="days" role="group" aria-label="Day">
+        {DAY.map((d, i) => {
+          const open = view.open.filter((s) => weekdayOf(dateOf(s.start)) === i).length;
+          return (
+            <button key={d} aria-pressed={i === day} onClick={() => setDay(i)} aria-label={`${dayDate(addDays(view.ctx.weekStart, i))}, ${open} open`}>
+              <span>{d}</span>
+              <b>{+addDays(view.ctx.weekStart, i).slice(8)}</b>
+              <i className={open ? "dot open" : "dot"} />
+            </button>
+          );
+        })}
+      </div>
+      <div className="card list">
+        {ROLES.map((r) => {
+          const c = cell(r.id, day);
+          if (!c.need && !c.shifts.length) return null;
+          return (
+            <section key={r.id}>
+              <h3>{r.name}<small className={c.shifts.length > c.need ? "warn" : c.open.length ? "" : "ok"}>{c.shifts.length} of {c.need}</small></h3>
+              <Cell {...p} roleId={r.id} />
+            </section>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+function ByPerson({ view, selection, select }: Props) {
+  const people = view.ctx.staff.filter((s) => s.active || view.minutes.has(s.id));
+  if (!people.length) return <div className="card empty">Nobody on the team yet.</div>;
+  return (
+    <div className="card scroll">
+      <table className="people">
+        <thead>
+          <tr><th scope="col">Name</th>{DAY.map((d, i) => <th key={d} scope="col">{d} {+addDays(view.ctx.weekStart, i).slice(8)}</th>)}<th scope="col" className="num">Hours</th><th scope="col" className="num">Cost</th></tr>
+        </thead>
+        <tbody>
+          {people.map((s) => {
+            const m = view.minutes.get(s.id);
+            return (
+              <tr key={s.id}>
+                <th scope="row">{s.name}<small>{s.roles.map((r) => roleName(r.roleId)).join(", ")}</small></th>
+                {DAY.map((_, d) => {
+                  const date = addDays(view.ctx.weekStart, d);
+                  const mine = view.week.shifts.filter((x) => x.employeeId === s.id && dateOf(x.start) === date);
+                  return (
+                    <td key={d}>
+                      {mine.map((x) => (
+                        <button key={x.id} className="chip" aria-pressed={selection?.kind === "shift" && selection.id === x.id} onClick={() => select({ kind: "shift", id: x.id })}>
+                          {span(x)}{s.roles.length > 1 && <small>{roleName(x.roleId)}</small>}
+                        </button>
+                      ))}
+                      {!mine.length && <span className="off">{s.availableDays.includes(weekdayOf(date)) ? "–" : "Off"}</span>}
+                    </td>
+                  );
+                })}
+                <td className={`num ${m?.overtime ? "warn" : ""}`}><b>{hrs(m?.worked ?? 0)}</b><small>of {s.maxWeeklyHours}</small></td>
+                <td className="num">{usd(m?.cents ?? 0)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const WHY: Record<Candidate["status"], string> = {
+  ok: "Free",
+  over_max: "Past the hours they asked for",
+  second_shift: "Already works that day",
+  overtime: "Overtime",
+  day_off: "Not available that day",
+  booked: "Already on at that time",
+};
+
+const TIMES = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
+
+function endOf(d: Daypart): string {
+  const [h, m] = (d.start ?? "16:00").split(":").map(Number) as [number, number];
+  const t = (h * 60 + m + Math.round(d.hours * 60)) % 1440;
+  return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+}
+
+function Picker({ view, selection, select, saveWeek }: Props & { selection: Exclude<Selection, { kind: "set" }> }) {
+  const { week, ctx, open } = view;
+  const [showAll, setShowAll] = useState(false);
+  const shift = selection.kind === "shift" ? week.shifts.find((s) => s.id === selection.id) : undefined;
+  const daypartId = selection.kind === "new" ? selection.daypartId : shift?.daypartId;
+  const daypart = ctx.template.dayparts.find((d) => d.id === daypartId);
+  const [times, setTimes] = useState(() => (shift ? { start: shift.start.slice(11), end: shift.end.slice(11) } : { start: daypart?.start ?? "16:00", end: daypart ? endOf(daypart) : "00:00" }));
+
+  const roleId = selection.kind === "new" ? selection.roleId : shift?.roleId;
+  const date = shift ? dateOf(shift.start) : daypart ? addDays(ctx.weekStart, daypart.day) : null;
+  const slot = useMemo(
+    () => (roleId && daypartId && date ? { id: shift?.id ?? "new", locationId: ctx.location.id, roleId, daypartId, ...shiftTimes(date, times.start, times.end) } : null),
+    [shift?.id, ctx.location.id, roleId, daypartId, date, times],
+  );
+  const ranked = useMemo(() => (slot ? rankCandidates(ctx, slot, week.shifts) : []), [ctx, slot, week.shifts]);
+  if (!slot || !date || (selection.kind === "shift" && !shift)) return null;
+
+  const left = open.filter((s) => s.daypartId === slot.daypartId && s.roleId === slot.roleId).length;
+  const current = shift && ctx.staff.find((p) => p.id === shift.employeeId);
+  const choices = ranked.filter((c) => c.employeeId !== shift?.employeeId);
+  const easy = choices.filter((c) => c.status === "ok");
+  const rest = choices.filter((c) => c.status !== "ok");
+  const name = (id: string) => ctx.staff.find((p) => p.id === id)?.name ?? "";
+  const role = roleName(slot.roleId);
+
+  const pick = (c: Candidate) => {
+    if (shift) {
+      saveWeek(`${name(c.employeeId)} takes ${current?.name ?? "the"} shift on ${dayDate(date)}`, { shifts: week.shifts.map((s) => (s.id === shift.id ? assign(slot, c.employeeId, s.id) : s)) });
+      select(null);
+    } else {
+      saveWeek(`${name(c.employeeId)} added, ${role} on ${dayDate(date)}`, { shifts: [...week.shifts, assign(slot, c.employeeId, newId())] });
+      if (left <= 1) select(null);
+    }
+  };
+  const retime = (t: typeof times) => {
+    setTimes(t);
+    if (shift) saveWeek(`${current?.name ?? "Shift"} now ${clock(t.start)}–${clock(t.end)}`, { shifts: week.shifts.map((s) => (s.id === shift.id ? { ...s, ...shiftTimes(date, t.start, t.end) } : s)) });
+  };
+
+  const row = (c: Candidate, best: boolean) => (
+    <li key={c.employeeId}>
+      <button className="pick" onClick={() => pick(c)} disabled={c.status === "booked"}>
+        <span className="avatar" aria-hidden="true">{name(c.employeeId).slice(0, 1)}</span>
+        <span className="who">
+          <b>{name(c.employeeId)}</b>
+          <small className={c.status === "ok" ? "" : "warn"}>
+            {best ? "Best pick · " : c.status === "ok" ? "" : `${WHY[c.status]}${c.status === "overtime" ? ` adds ${usd(c.addedPremiumCents)}` : ""} · `}
+            {hrs(c.minutesBefore)} hours so far
+          </small>
+        </span>
+        <span className="cost">+{usd(c.addedCents)}</span>
+      </button>
+    </li>
+  );
+
+  return (
+    <Panel
+      title={shift ? current?.name ?? "Shift" : left ? `Pick a ${role.toLowerCase()}` : `Add a ${role.toLowerCase()}`}
+      sub={`${shift ? `${role}, ` : ""}${dayDate(date)}${!shift && left > 1 ? ` · ${left} open` : !shift && !left ? " · past the budget" : ""}`}
+      onClose={() => select(null)}
+      foot={shift && (
+        <button className="danger" onClick={() => { saveWeek(`${current?.name ?? "Shift"} off ${dayDate(date)}`, { shifts: week.shifts.filter((s) => s.id !== shift.id) }); select(null); }}>
+          Take {current?.name ?? "them"} off this shift
+        </button>
+      )}
+    >
+      <div className="times">
+        <label>In<select value={times.start} onChange={(e) => retime({ ...times, start: e.target.value })}>{TIMES.map((t) => <option key={t} value={t}>{clock(t)}</option>)}</select></label>
+        <label>Out<select value={times.end} onChange={(e) => retime({ ...times, end: e.target.value })}>{TIMES.map((t) => <option key={t} value={t}>{clock(t)}</option>)}</select></label>
+        <div><span>Hours</span><b>{hrs(workedMinutes(slot))}</b></div>
+      </div>
+      {shift && <h3>Give this shift to</h3>}
+      {easy.length ? <ul className="picks">{easy.map((c, i) => row(c, i === 0))}</ul> : (
+        <p className="note">{choices.length ? "Nobody trained for this is free without a problem. The people below can still take it." : `Nobody ${shift ? "else " : ""}on the team is trained as ${role.toLowerCase()}. Add the position to someone on the Team screen.`}</p>
+      )}
+      {rest.length > 0 && (showAll || !easy.length ? <ul className="picks">{rest.map((c) => row(c, false))}</ul> : (
+        <button className="link more" onClick={() => setShowAll(true)}>Show {rest.length} more with a reason not to</button>
+      ))}
+    </Panel>
+  );
+}
+
+function SetPanel({ view, select, setWeek }: Props) {
+  const ot = [...view.minutes.values()].reduce((n, m) => n + m.overtime, 0);
+  const gap = view.budgetCents - view.projectedCents;
+  const checks = [
+    { ok: !view.open.length, text: view.open.length ? `${view.open.length} slots still need a name` : "Every slot has a name" },
+    { ok: gap >= 0, text: gap >= 0 ? `${usd(gap)} inside budget` : `${usd(-gap)} over budget` },
+    { ok: !ot, text: ot ? `${hrs(ot)} hours of overtime` : "No overtime" },
+    { ok: !view.blocked, text: view.blocked ? "Someone is booked twice at the same time" : "Nobody is booked twice" },
+  ];
+  return (
+    <Panel title="Set this schedule?" sub={`Week of ${shortDate(view.ctx.weekStart)}`} onClose={() => select(null)} foot={<button className="primary" onClick={setWeek} disabled={view.blocked}>Set schedule</button>}>
+      <ul className="checks">{checks.map((c) => <li key={c.text} className={c.ok ? "ok" : "warn"}><i aria-hidden="true">{c.ok ? <Icon name="check" /> : "!"}</i>{c.text}</li>)}</ul>
+      <p className="note">{view.blocked ? "Fix the double booking first." : "Setting it locks in the budget it was built to. You can still make changes, which turns it back into a draft."}</p>
+      <p className="note">Staff aren't told yet. Use Copy to send it until the employee app exists.{view.ctx.location.jurisdiction === "US-CA" && " California meal and rest breaks aren't checked yet either."}</p>
+    </Panel>
+  );
+}
+
+function Thinking({ view, previous, saveWeek, fill, select, loadSample, noTeam, hidden, setBy }: Props & { noTeam: boolean; hidden: boolean }) {
+  const { week, ctx, fixes } = view;
+  const shifts = week.shifts;
+  const open = (id: string) => select({ kind: "shift", id });
+  const carry = () => {
+    const next = carryOver(previous, ctx.staff, newId);
+    saveWeek(`${next.length} shifts copied from last week`, { shifts: next });
+  };
+
+  const card = (f: Fix) => {
+    switch (f.kind) {
+      case "overlap":
+        return <Card key={f.key} tone="bad" tag="Booked twice" title={`${f.who} has two shifts at once on ${dayDate(f.date)}.`} action="Fix it" onClick={() => open(f.shiftId)} />;
+      case "left":
+        return <Card key={f.key} tone="bad" tag="Left the team" title={`${f.who} is off the team and still has ${f.shiftIds.length} ${f.shiftIds.length === 1 ? "shift" : "shifts"}.`} action="Open them up" onClick={() => saveWeek(`${f.who}'s shifts opened up`, { shifts: shifts.filter((s) => !f.shiftIds.includes(s.id)) })} />;
+      case "overtime":
+        return (
+          <Card key={f.key} tone="warn" tag="Overtime" title={`${f.who} has ${hrs(f.minutes)} hours of overtime, ${usd(f.costCents)} extra.`}
+            body={f.move ? `${f.move.to} is free ${dayDate(f.move.date)} and stays under overtime.` : "Nobody trained is free to take a shift."}
+            {...(f.move ? { action: `Move it, save ${usd(f.move.savesCents)}`, onClick: () => saveWeek(`${f.move!.to} takes ${f.who}'s ${dayDate(f.move!.date)} shift`, { shifts: shifts.map((s) => (s.id === f.move!.shiftId ? assign(s, f.move!.toId, s.id) : s)) }) } : { action: "See the hours", onClick: () => setBy("person") })}
+          />
+        );
+      case "split":
+        return <Card key={f.key} tone="warn" tag="Split shift" title={`${f.who} is owed ${usd(f.costCents)} extra for a split shift on ${dayDate(f.date)}.`} />;
+      case "spread":
+        return <Card key={f.key} tone="warn" tag="Long day" title={`${f.who}'s day on ${dayDate(f.date)} runs past 10 hours start to finish and adds ${usd(f.costCents)}.`} />;
+      case "extra":
+        return <Card key={f.key} tone="warn" tag="Past the budget" title={`${dayDate(f.date)} has ${f.have} on ${roleName(f.roleId).toLowerCase()}. The budget calls for ${f.need}.`} action="Review" onClick={() => open(shifts.filter((s) => s.daypartId === f.daypartId && s.roleId === f.roleId).at(-1)!.id)} />;
+      case "over":
+        return <Card key={f.key} tone="warn" tag="Over budget" title={`The week lands ${usd(f.byCents)} over budget.`}
+          {...(fixes.some((x) => x.kind === "overtime" || x.kind === "extra") ? {} : { body: "The people picked earn more, or work longer, than the budget assumes." })} />;
+      case "open":
+        return (
+          <Card key={f.key} tone="info" tag="Open slots" title={`${f.count} ${f.count === 1 ? "slot needs" : "slots need"} a name.`}
+            body={f.byRole.map((r) => `${r.count} ${roleName(r.roleId).toLowerCase()}`).join(", ") + (f.fillable ? "." : ". Nobody trained is free without overtime. Tap a slot to choose someone anyway.")}
+            {...(f.fillable ? { action: "Fill with no overtime", onClick: fill } : {})}
+          />
+        );
+    }
+  };
+
+  return (
+    <section className={`thinking ${hidden ? "tucked" : ""}`} aria-label="What to do next">
+      <h2>What to do next</h2>
+      {noTeam ? (
+        <Card tone="info" tag="Start here" title="Add your team first." body="Then their names show up here to schedule." action="Go to Team" onClick={() => (location.hash = "#team")} extra={<button className="link" onClick={loadSample}>Try it with sample people</button>} />
+      ) : (
+        <>
+          {!shifts.length && previous.shifts.length > 0 && <Card tone="info" tag="Head start" title="Start from last week's names." body={`Copies ${previous.shifts.length} shifts to the same days.`} action="Copy last week" onClick={carry} />}
+          {fixes.map(card)}
+          {!fixes.length && <Card tone="good" tag="Ready" title="Every slot has a name, inside budget, with no overtime." {...(week.status === "draft" ? { action: "Set schedule", onClick: () => select({ kind: "set" }) } : {})} />}
+        </>
+      )}
+    </section>
+  );
+}
+
+function Card({ tone, tag, title, body, action, onClick, extra }: { tone: string; tag: string; title: string; body?: string; action?: string; onClick?: () => void; extra?: React.ReactNode }) {
+  return (
+    <div className={`fix ${tone}`}>
+      <span className="tag">{tag}</span>
+      <p><b>{title}</b>{body && <> {body}</>}</p>
+      {action && <button className={tone === "info" || tone === "good" ? "primary" : "secondary"} onClick={onClick}>{action}</button>}
+      {extra}
+    </div>
+  );
+}

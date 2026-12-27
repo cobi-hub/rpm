@@ -30,3 +30,16 @@ npm run check   # typecheck + tests
 - **Tips** (`tips.ts`): shift CC and cash totals split by points x hours, hours, or points. Largest-remainder rounding so CC and cash each reconcile to the cent. Non-eligible roles are refused.
 
 Money is integer cents. Time is the location's local wall clock (`YYYY-MM-DDTHH:mm`).
+
+## The app
+
+`apps/web` is the manager app: company setup, team, schedule, budget, write-ups and the talking assistant.
+
+```
+npm install
+npm run dev     # opens on this computer, data stays in the browser
+npm run check   # types and tests
+npm run build   # apps/web/dist
+```
+
+Listening uses Claude's dictation, or the browser's own speech recognition where that is missing. Claude's answers need the hosted version.

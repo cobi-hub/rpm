@@ -1,0 +1,203 @@
+import {
+  LOCAL_MINIMUM_WAGES, addDays, albaLAFohCurrent, albaLAFohNew, at, bestOvertimeFix, evaluateSchedule, foHRoles, openSlots, rankCandidates, templateCost, weekdayOf,
+  type AssignedShift, type Flag, type JurisdictionCode, type LaborTemplate, type LocalDate, type Location, type OpenSlot, type Role, type StaffingContext, type StaffMember,
+} from "@rpm/core";
+
+/** One restaurant for now. Paths already carry its id, so a second one is a new id, not a new layout. */
+export const HOUSE_ID = "main";
+
+/** Where the restaurant is decides which wage rules the schedule is checked against. */
+export const PLACES = [
+  { id: "la", label: "Los Angeles, CA", jurisdiction: "US-CA", minimumWageCents: LOCAL_MINIMUM_WAGES.CITY_OF_LOS_ANGELES },
+  { id: "ca", label: "Elsewhere in California", jurisdiction: "US-CA" },
+  { id: "nyc", label: "New York City, Long Island or Westchester", jurisdiction: "US-NY-NYC" },
+  { id: "ny", label: "Elsewhere in New York", jurisdiction: "US-NY-REST" },
+  { id: "us", label: "Another state", jurisdiction: "US-FED" },
+] as const satisfies readonly { id: string; label: string; jurisdiction: JurisdictionCode; minimumWageCents?: number }[];
+export type PlaceId = (typeof PLACES)[number]["id"];
+
+/** What every screen needs to know. Anyone the app is shared with can read it. */
+export interface Setup {
+  companyName: string;
+  restaurant: string;
+  place: PlaceId;
+  /** "team" until they have built, imported or skipped the team step. */
+  step: "team" | "done";
+}
+/** Kept in its own document so only the owner and editors can read it. */
+export interface Company {
+  ein: string;
+  address: string;
+  payEvery: "week" | "two weeks" | "twice a month";
+}
+
+export function houseFor(setup: Setup): Location {
+  const p = PLACES.find((x) => x.id === setup.place) ?? PLACES[0];
+  return {
+    id: HOUSE_ID, name: setup.restaurant, jurisdiction: p.jurisdiction, workweekStartsOn: "monday",
+    ...("minimumWageCents" in p ? { minimumWageCents: p.minimumWageCents } : {}),
+  };
+}
+
+/** "123456789" -> "12-3456789" */
+export function formatEin(text: string): string {
+  const d = text.replace(/\D/g, "").slice(0, 9);
+  return d.length > 2 ? `${d.slice(0, 2)}-${d.slice(2)}` : d;
+}
+
+/** Dishwashers are back of house; this first version schedules the front. */
+export const ROLES: readonly Role[] = foHRoles.filter((r) => r.department === "FOH");
+export const roleName = (id: string) => ROLES.find((r) => r.id === id)?.name ?? id;
+
+export type PlanId = "current" | "new";
+export const PLAN_NAMES: Record<PlanId, string> = { current: "Current plan", new: "New plan" };
+export const WORKBOOK: Record<PlanId, LaborTemplate> = { current: albaLAFohCurrent, new: albaLAFohNew };
+
+export interface Week {
+  planId: PlanId;
+  status: "draft" | "set";
+  shifts: AssignedShift[];
+  /** The budget as it stood when the week was set, so later budget edits don't rewrite history. */
+  budget?: LaborTemplate;
+}
+export const EMPTY_WEEK: Week = { planId: "current", status: "draft", shifts: [] };
+export const weekPath = (weekStart: LocalDate) => `weeks/${HOUSE_ID}_${weekStart}`;
+export const planPath = (id: PlanId) => `plans/${HOUSE_ID}_${id}`;
+
+export const DAY = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export const shortDate = (d: LocalDate) => `${MONTH[+d.slice(5, 7) - 1]} ${+d.slice(8)}`;
+export const dayDate = (d: LocalDate) => `${DAY[weekdayOf(d)]}, ${shortDate(d)}`;
+
+export function localToday(now = new Date()): LocalDate {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+}
+export const mondayOf = (d: LocalDate) => addDays(d, -weekdayOf(d));
+/** Managers build ahead: open on the next week that hasn't started. */
+export const nextMonday = (d: LocalDate) => addDays(mondayOf(d), 7);
+
+/** "16:00" -> "4p", "16:30" -> "4:30p" */
+export function clock(t: string): string {
+  const [h, m] = t.slice(-5).split(":").map(Number) as [number, number];
+  return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""}${h < 12 ? "a" : "p"}`;
+}
+export const span = (s: { start: string; end: string }) => `${clock(s.start)}–${clock(s.end)}`;
+export const usd = (cents: number) => `${cents < 0 ? "−" : ""}$${Math.round(Math.abs(cents) / 100).toLocaleString("en-US")}`;
+export const hrs = (minutes: number) => `${Math.round(minutes / 6) / 10}`;
+
+/** A shift that ends at or before it starts runs into the next morning. */
+export function shiftTimes(date: LocalDate, start: string, end: string) {
+  return { start: at(date, start), end: at(end <= start ? addDays(date, 1) : date, end) };
+}
+
+export type Fix =
+  | { kind: "overlap"; key: string; who: string; date: LocalDate; shiftId: string }
+  | { kind: "left"; key: string; who: string; shiftIds: string[] }
+  | { kind: "overtime"; key: string; who: string; minutes: number; costCents: number; move: { shiftId: string; to: string; toId: string; date: LocalDate; savesCents: number } | null }
+  | { kind: "split"; key: string; who: string; date: LocalDate; costCents: number }
+  | { kind: "spread"; key: string; who: string; date: LocalDate; costCents: number }
+  | { kind: "extra"; key: string; roleId: string; daypartId: string; date: LocalDate; have: number; need: number }
+  | { kind: "over"; key: string; byCents: number }
+  | { kind: "open"; key: string; count: number; fillable: boolean; byRole: { roleId: string; count: number }[] };
+
+export interface WeekView {
+  ctx: StaffingContext;
+  week: Week;
+  open: OpenSlot[];
+  slots: number;
+  budgetCents: number;
+  budgetByDay: number[];
+  /** Named shifts only. */
+  namedCents: number;
+  /** Named shifts plus open slots at the budget rate. */
+  projectedCents: number;
+  minutes: Map<string, { worked: number; overtime: number; cents: number }>;
+  overtimeIds: Set<string>;
+  blocked: boolean;
+  flags: Flag[];
+  fixes: Fix[];
+}
+
+export function viewWeek(house: Location, weekStart: LocalDate, week: Week, template: LaborTemplate, staff: readonly StaffMember[]): WeekView {
+  const ctx: StaffingContext = { location: house, weekStart, roles: foHRoles, staff, template };
+  const { shifts } = week;
+  const open = openSlots(template, weekStart, shifts);
+  const cost = templateCost(template);
+  const run = (list: Parameters<typeof evaluateSchedule>[0]["shifts"]) =>
+    evaluateSchedule({ location: house, weekStart, roles: foHRoles, employees: staff, shifts: list, budgetCents: cost.hourlyCents });
+  const all = run([...shifts, ...open]);
+  const named = run(shifts);
+  const name = (id: string) => staff.find((p) => p.id === id)?.name ?? "Someone who left";
+  const dateOfShift = (id: string) => shifts.find((s) => s.id === id)!.start.slice(0, 10);
+
+  const fixes: Fix[] = [];
+  for (const f of all.flags) {
+    if (f.kind === "OVERLAP") fixes.push({ kind: "overlap", key: `ov${f.shiftIds[1]}`, who: name(f.employeeId), date: dateOfShift(f.shiftIds[1]), shiftId: f.shiftIds[1] });
+  }
+  const gone = new Set(shifts.map((s) => s.employeeId).filter((id) => !staff.some((p) => p.id === id && p.active)));
+  for (const id of gone) fixes.push({ kind: "left", key: `left${id}`, who: name(id), shiftIds: shifts.filter((s) => s.employeeId === id).map((s) => s.id) });
+  for (const f of all.flags) {
+    if (f.kind === "OVERTIME") {
+      const m = bestOvertimeFix(ctx, shifts, f.employeeId);
+      fixes.push({
+        kind: "overtime", key: `ot${f.employeeId}`, who: name(f.employeeId), minutes: f.overtimeMinutes + f.doubleTimeMinutes, costCents: f.premiumCents,
+        move: m && { shiftId: m.shiftId, to: name(m.toEmployeeId), toId: m.toEmployeeId, date: dateOfShift(m.shiftId), savesCents: m.savesCents },
+      });
+    }
+    if (f.kind === "SPREAD_OF_HOURS") fixes.push({ kind: "spread", key: `sh${f.employeeId}${f.date}`, who: name(f.employeeId), date: f.date, costCents: f.premiumCents });
+    if (f.kind === "SPLIT_SHIFT" && f.premiumCents > 0) fixes.push({ kind: "split", key: `sp${f.employeeId}${f.date}`, who: name(f.employeeId), date: f.date, costCents: f.premiumCents });
+  }
+  for (const line of template.lines) {
+    for (const dp of template.dayparts) {
+      const need = dp.hours > 0 ? line.headcount[dp.id] ?? 0 : 0;
+      const have = shifts.filter((s) => s.daypartId === dp.id && s.roleId === line.roleId).length;
+      if (have > need) fixes.push({ kind: "extra", key: `ex${dp.id}${line.roleId}`, roleId: line.roleId, daypartId: dp.id, date: addDays(weekStart, dp.day), have, need });
+    }
+  }
+  const over = all.scheduledCents - cost.hourlyCents;
+  if (over > 0) fixes.push({ kind: "over", key: "over", byCents: over });
+  if (open.length) {
+    const groups = new Map(open.map((s) => [`${s.daypartId}|${s.roleId}`, s]));
+    fixes.push({
+      kind: "open", key: "open", count: open.length,
+      fillable: [...groups.values()].some((s) => rankCandidates(ctx, s, shifts)[0]?.status === "ok"),
+      byRole: template.lines.map((l) => ({ roleId: l.roleId, count: open.filter((s) => s.roleId === l.roleId).length })).filter((r) => r.count),
+    });
+  }
+
+  return {
+    ctx, week, open, fixes,
+    slots: open.length + shifts.length,
+    budgetCents: cost.hourlyCents,
+    budgetByDay: cost.byDay,
+    namedCents: named.scheduledCents,
+    projectedCents: all.scheduledCents,
+    minutes: new Map(all.byEmployee.map((w) => [w.employeeId, { worked: w.workedMinutes, overtime: w.overtimeMinutes + w.doubleTimeMinutes, cents: w.totalCents }])),
+    overtimeIds: new Set(all.byEmployee.filter((w) => w.overtimeMinutes + w.doubleTimeMinutes > 0).map((w) => w.employeeId)),
+    blocked: all.flags.some((f) => f.severity === "block"),
+    flags: all.flags,
+  };
+}
+
+/** Last week's names on the same days, for anyone still on the team. */
+export function carryOver(from: Week, staff: readonly StaffMember[], newId: () => string): AssignedShift[] {
+  return from.shifts
+    .filter((s) => staff.some((p) => p.id === s.employeeId && p.active))
+    .map((s) => ({ ...s, id: newId(), start: addDays(s.start.slice(0, 10), 7) + s.start.slice(10), end: addDays(s.end.slice(0, 10), 7) + s.end.slice(10) }));
+}
+
+export function scheduleText(v: WeekView): string {
+  const lines = [`${v.ctx.location.name}, week of ${shortDate(v.ctx.weekStart)}`];
+  for (let d = 0; d < 7; d++) {
+    const date = addDays(v.ctx.weekStart, d);
+    const day = v.week.shifts.filter((s) => s.start.startsWith(date));
+    if (!day.length) continue;
+    lines.push("", dayDate(date));
+    for (const r of ROLES) {
+      const who = day.filter((s) => s.roleId === r.id).map((s) => `${v.ctx.staff.find((p) => p.id === s.employeeId)?.name ?? "?"} ${span(s)}`);
+      if (who.length) lines.push(`${r.name}: ${who.join(", ")}`);
+    }
+  }
+  return lines.join("\n");
+}
