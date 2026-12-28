@@ -1,3 +1,4 @@
+import { isMadeUp } from "./madeup.js";
 import { useState } from "react";
 import type { LocalDate } from "@rpm/core";
 import { HouseFilter } from "./HouseFilter.js";
@@ -17,7 +18,7 @@ export function Timeliness({ staff, today, openCard }: { openCard: (id: string) 
   const list = known.filter((x) => x.t.standing === view).sort((a, b) => (view === "ontime" ? b.t.streak - a.t.streak : b.t.late / b.t.shifts - a.t.late / a.t.shifts) || a.p.name.localeCompare(b.p.name));
   return (
     <section className="timeliness">
-      <div className="section-head"><h1>Timeliness</h1>{staff.some((p) => p.active && p.id.startsWith("sample-")) && <span className="badge">Sample</span>}</div>
+      <div className="section-head"><h1>Timeliness</h1>{staff.some((p) => p.active && isMadeUp(p)) && <span className="badge">Sample</span>}</div>
       <HouseFilter value={focus} onChange={setFocus} />
       <Segmented<Standing> label="Show" value={view} onChange={setView} options={STANDINGS.map((s) => ({ id: s.id, label: `${s.label} ${known.filter((x) => x.t.standing === s.id).length}` }))} />
       {list.length ? <ul className="streaks">{list.map(({ p, t }) => (

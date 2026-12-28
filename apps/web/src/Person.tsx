@@ -1,3 +1,4 @@
+import { isMadeUp } from "./madeup.js";
 import { arrivals, timing } from "./timeliness.js";
 import { levelsHere, levelName, levelOf, whoSetsPay, type Level } from "./access.js";
 import { useAccess } from "./Access.js";
@@ -127,7 +128,7 @@ export function PersonCard({ p, view, employees, onClose }: { p: PersonFile; vie
         <dl className="facts">
           <div><dt>Available</dt><dd><DayStrip p={p} /></dd></div>
           <div><dt>Week of {shortDate(view.ctx.weekStart)}</dt><dd className={m?.overtime ? "warn" : ""}>{hrs(m?.worked ?? 0)} hours</dd></div>
-          {on && <div><dt>On time</dt><dd className={on.standing === "mostly" ? "warn" : ""}>{on.shifts - on.late} of {on.shifts}<small>Last 30 days{p.id.startsWith("sample-") && ", sample"}</small></dd></div>}
+          {on && <div><dt>On time</dt><dd className={on.standing === "mostly" ? "warn" : ""}>{on.shifts - on.late} of {on.shifts}<small>Last 30 days{isMadeUp(p) && ", sample"}</small></dd></div>}
           {left.map((b) => <div key={b.id}><dt>{b.name}</dt><dd>{asDays(b.hours - b.used)} left</dd></div>)}
           <div><dt>Documents</dt><dd className={missing ? "warn" : ""}>{missing ? `${missing} missing` : docs.length ? `${docs.length} on file` : "None yet"}</dd></div>
           {access.can("seePay") && <div><dt>Pay</dt><dd><Pay p={p} /></dd></div>}
@@ -142,7 +143,7 @@ export function PersonCard({ p, view, employees, onClose }: { p: PersonFile; vie
 const SERVES = /\b(captain|server|waiter|waitress|bartender|sommelier)\b/i;
 /** From guest surveys. Only the made-up team gets a made-up rating. A real person never does. */
 function GuestRating({ p }: { p: PersonFile }) {
-  const sample = p.id.startsWith("sample-");
+  const sample = isMadeUp(p);
   const n = [...p.id].reduce((a, c) => a + c.charCodeAt(0), 0);
   return (
     <>
@@ -241,7 +242,7 @@ export function Person({ p, view, writeups, house, employees, team, edit, save, 
           </section>
           <section>
             <h2>Timeliness</h2>
-            {on ? <><dl className="facts"><div><dt>On time, last 30 days</dt><dd className={on.standing === "mostly" ? "warn" : ""}>{on.shifts - on.late} of {on.shifts}</dd></div><div><dt>In a row</dt><dd>{on.streak}</dd></div></dl>{p.id.startsWith("sample-") && <span className="badge">Sample until the time clock is running</span>}</> : <p className="note">Fills in once the time clock is running.</p>}
+            {on ? <><dl className="facts"><div><dt>On time, last 30 days</dt><dd className={on.standing === "mostly" ? "warn" : ""}>{on.shifts - on.late} of {on.shifts}</dd></div><div><dt>In a row</dt><dd>{on.streak}</dd></div></dl>{isMadeUp(p) && <span className="badge">Sample until the time clock is running</span>}</> : <p className="note">Fills in once the time clock is running.</p>}
           </section>
           <TimeOff p={p} house={house} employees={employees} save={save} />
           {access.can("writeups") && <section>
@@ -319,10 +320,10 @@ function Records({ s, intro, list, summary, today, add, remove }: { s: (typeof S
   );
 }
 
-const banksOf = (p: PersonFile, house: Location, employees: number, today: LocalDate) =>
+export const banksOf = (p: PersonFile, house: Location, employees: number, today: LocalDate) =>
   banks(p, isManager(p, p.roles.map((r) => roleName(r.roleId))), house.jurisdiction, house.minimumWageCents === LOCAL_MINIMUM_WAGES.CITY_OF_LOS_ANGELES, employees, today);
 /** Counts down from what they were given the day they started. */
-function TimeOff({ p, house, employees, save }: { p: PersonFile; house: Location; employees: number; save: (p: PersonFile, label: string) => void }) {
+export function TimeOff({ p, house, employees, save }: { p: PersonFile; house: Location; employees: number; save: (p: PersonFile, label: string) => void }) {
   const today = localToday();
   const manager = isManager(p, p.roles.map((r) => roleName(r.roleId)));
   const list = banksOf(p, house, employees, today);

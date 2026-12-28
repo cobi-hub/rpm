@@ -18,7 +18,8 @@ it("compares only with others in the position, and never counts excused days", (
 });
 it("makes up pay only for the made-up team", () => {
   expect(samplePay(p("juan"))).toBeNull();
-  expect(samplePay(p("sample-ana"))).toHaveLength(3);
+  expect(samplePay(p("sample-anar", { name: "Real Person" }))).toBeNull();
+  expect(samplePay(p("sample-anar", { name: "Ana R." }))).toHaveLength(3);
 });
 it("splits a week's projection by day without losing any", () => {
   expect(byDay(12_345_600).reduce((a, b) => a + b, 0)).toBe(12_345_600);

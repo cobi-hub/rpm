@@ -1,3 +1,4 @@
+import { isMadeUp } from "./madeup.js";
 import { addDays, type LocalDate } from "@rpm/core";
 import type { FileRecord, PersonFile } from "./Person.js";
 import { rateOf, tippedAs } from "./Team.js";
@@ -26,7 +27,7 @@ export interface PayLine { label: string; hours: number; wages: number; tips: nu
 /** SAMPLE. Made-up hours and tips on their own rate, for the made-up team only. */
 export function samplePay(p: PersonFile): PayLine[] | null {
   const rate = p.roles[0] ? rateOf(p.roles[0]) : 0;
-  if (!p.id.startsWith("sample-") || !rate) return null;
+  if (!isMadeUp(p) || !rate) return null;
   const n = [...p.id].reduce((a, c) => a + c.charCodeAt(0), 0);
   const weekly = 26 + (n % 12);
   const tips = !tippedAs(p.roles[0]!) ? 0 : 2400 + (n % 9) * 180;

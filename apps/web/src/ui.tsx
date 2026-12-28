@@ -8,6 +8,7 @@ const PATHS = {
   menu: "M4 7h16M4 12h16M4 17h16",
   left: "M15 5l-7 7 7 7",
   right: "M9 5l7 7-7 7",
+  down: "M6 9.5l6 6 6-6",
   close: "M6 6l12 12M18 6L6 18",
   plus: "M12 5v14M5 12h14",
   check: "M5 12.5l4.5 4.5L19 7.5",
@@ -122,5 +123,31 @@ export function Panel({ title, sub, onClose, children, foot }: { title: string; 
         {foot && <div className="panel-foot">{foot}</div>}
       </div>
     </>
+  );
+}
+
+/** A small button that opens a short list, and closes on a click anywhere else. */
+export function Pop({ name, label, on = false, children }: { name: string; label: string; /** Something other than the usual is picked. */ on?: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: Event) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); button.current?.focus(); } };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    document.addEventListener("keydown", key, true);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+      document.removeEventListener("keydown", key, true);
+    };
+  }, [open]);
+  return (
+    <div className="pop" ref={box}>
+      <button ref={button} type="button" className={`drop ${on ? "on" : ""}`} aria-expanded={open} aria-label={`${name}: ${label}`} onClick={() => setOpen(!open)}>{label}<Icon name="down" /></button>
+      {open && <div className="pop-list" role="group" aria-label={name}>{children}</div>}
+    </div>
   );
 }

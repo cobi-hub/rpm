@@ -80,9 +80,10 @@ export interface Projection {
   trendWeeks: number;
   adjust: number;
 }
+const recentWeeks = (s: Sales, week: LocalDate) => Object.keys(s.weeks).filter((w) => w < week && w >= addDays(week, -84) && s.weeks[w]! > 0).sort().slice(-4);
 /** Time of year, times how the last few weeks have run, times what the manager expects. null when there is nothing to go on. */
 export function project(s: Sales, week: LocalDate): Projection | null {
-  const before = Object.keys(s.weeks).filter((w) => w < week && w >= addDays(week, -84) && s.weeks[w]! > 0).sort().slice(-4);
+  const before = recentWeeks(s, week);
   const adjust = s.adjust?.[week] ?? 0;
   const known = timeOfYear(s, week);
   const ratios = known ? before.flatMap((w) => { const a = timeOfYear(s, w); return a ? [s.weeks[w]! / a.cents] : []; }) : [];
@@ -90,6 +91,15 @@ export function project(s: Sales, week: LocalDate): Projection | null {
   if (!base) return null;
   const trend = ratios.length ? Math.min(1.4, Math.max(0.6, ratios.reduce((a, b) => a + b, 0) / ratios.length)) : 1;
   return { cents: Math.round((base.cents * trend * (1 + adjust / 100)) / 10_000) * 10_000, base, trend, trendWeeks: ratios.length, adjust };
+}
+
+/** The forecast as a sum a manager can follow: average week, time of year, what they expect. */
+export function explain(s: Sales, week: LocalDate): { cents: number; average: number | null; weeks: number; /** This time of year against recent weeks, or null with nothing to compare. */ season: number | null; from: Anchor; adjust: number } | null {
+  const p = project(s, week);
+  if (!p) return null;
+  const before = recentWeeks(s, week);
+  const average = before.length ? before.reduce((n, w) => n + s.weeks[w]!, 0) / before.length : null;
+  return { cents: p.cents, average, weeks: before.length, season: timeOfYear(s, week) ? (average ? (p.base.cents * p.trend) / average - 1 : 0) : null, from: p.base, adjust: p.adjust };
 }
 
 const nth = (y: number, month: number, weekday: number, n: number): LocalDate => {

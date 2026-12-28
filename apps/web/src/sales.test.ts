@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { holidaysIn, periodOf, project, timeOfYear, type Sales } from "./sales.js";
+import { explain, holidaysIn, periodOf, project, timeOfYear, type Sales } from "./sales.js";
 
 const la: Sales = { weeks: {}, history: "alba-la" };
 
@@ -24,6 +24,13 @@ describe("projected sales", () => {
   it("averages recent weeks with no history, and says nothing with no sales", () => {
     expect(project({ weeks: { "2026-12-14": 10_000_000, "2026-12-21": 12_000_000 } }, "2026-12-28")?.cents).toBe(11_000_000);
     expect(project({ weeks: {} }, "2026-12-28")).toBeNull();
+  });
+  it("explains the forecast as a sum that adds up", () => {
+    const s: Sales = { ...la, weeks: { "2026-06-01": 20_000_000, "2026-06-08": 22_000_000 }, adjust: { "2026-06-15": 10 } };
+    const x = explain(s, "2026-06-15")!;
+    expect(x.average).toBe(21_000_000);
+    expect(Math.abs(x.average! * (1 + x.season!) * 1.1 - x.cents)).toBeLessThanOrEqual(5_000);
+    expect(explain({ weeks: { "2026-06-08": 100_000_00 } }, "2026-06-15")).toMatchObject({ season: null, weeks: 1 });
   });
   it("puts holidays in the right week", () => {
     const names = (w: string) => holidaysIn(w).map((h) => `${h.date} ${h.name}`);

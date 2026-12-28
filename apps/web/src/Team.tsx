@@ -1,3 +1,4 @@
+import { isMadeUp } from "./madeup.js";
 import { useState } from "react";
 import { formatCents, minimumWageFor, JURISDICTIONS, type Location, type StaffMember, type Weekday } from "@rpm/core";
 import { levelOf, whoSetsPay } from "./access.js";
@@ -68,7 +69,7 @@ export function Team({ staff, view, draft, setDraft, save, loadSample, openCard 
   const main = (p: StaffMember) => (p.roles.find((r) => inFocus(r.roleId, focus)) ?? p.roles[0])?.roleId ?? "";
   const order = ALL_ROLES.map((r) => r.id);
   const groups = sort === "name" ? [{ id: "", list: shown }] : [...new Set(shown.map(main))].sort((a, b) => order.indexOf(a) - order.indexOf(b)).map((id) => ({ id, list: shown.filter((p) => main(p) === id) }));
-  const sample = active.some((p) => p.id.startsWith("sample-"));
+  const sample = active.some((p) => isMadeUp(p));
   const changed = sort !== "name" || side !== "all" || find !== "";
   const write = (to: MessageTo) => { setDraft(null); setMessage(to); };
 

@@ -95,6 +95,11 @@ export function clock(t: string): string {
   return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""}${h < 12 ? "a" : "p"}`;
 }
 export const span = (s: { start: string; end: string }) => `${clock(s.start)}–${clock(s.end)}`;
+/** As short as it can be said: 4–11p, 10a–4p. */
+export const shortSpan = (s: { start: string; end: string }) => {
+  const [a, b] = [clock(s.start), clock(s.end)];
+  return `${a.at(-1) === b.at(-1) ? a.slice(0, -1) : a}–${b}`;
+};
 export const usd = (cents: number) => `${cents < 0 ? "−" : ""}$${Math.round(Math.abs(cents) / 100).toLocaleString("en-US")}`;
 export const hrs = (minutes: number) => `${Math.round(minutes / 6) / 10}`;
 

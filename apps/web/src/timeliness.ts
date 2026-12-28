@@ -1,3 +1,4 @@
+import { isMadeUp } from "./madeup.js";
 import { addDays, type LocalDate } from "@rpm/core";
 import type { PersonFile } from "./Person.js";
 
@@ -48,7 +49,7 @@ const markedLate = (p: PersonFile) => (p.records ?? []).filter((r) => r.kind ===
 /** Clock-ins from the last 90 days, with anything marked late in the person's file counted too. */
 export function arrivals(p: PersonFile, today: LocalDate): Arrival[] {
   const marked = markedLate(p).filter((d) => d > addDays(today, -KEPT) && d <= today);
-  return [...sampleArrivals(p.id, today).filter((a) => !marked.includes(a.date)), ...marked.map((date) => ({ date, late: null }))].sort((a, b) => a.date.localeCompare(b.date));
+  return [...(isMadeUp(p) ? sampleArrivals(p.id, today) : []).filter((a) => !marked.includes(a.date)), ...marked.map((date) => ({ date, late: null }))].sort((a, b) => a.date.localeCompare(b.date));
 }
 
 /** null when nothing was worked in the last 30 days, so there's nothing to say about them. */

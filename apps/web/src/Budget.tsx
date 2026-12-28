@@ -1,3 +1,4 @@
+import { ForecastPanel, hoursIn } from "./Forecast.js";
 import { Fragment, useEffect, useState } from "react";
 import { addDays, templateCost, type LaborTemplate, type LocalDate, type StaffMember } from "@rpm/core";
 import { DAY, PLAN_NAMES, WORKBOOK, clock, dayDate, mondayOf, localToday, roleName, shortDate, usd, type PlanId } from "./model.js";
@@ -105,7 +106,7 @@ export function Budget({ planId, setPlanId, plan, hasSecond, weekStart, staff, o
         </div>
       </section>
       <main className="wrap">
-        <SalesPanel sales={sales} saved={saved} sample={sample} save={saveSales} weekStart={weekStart} budgetCents={cost.hourlyCents} byDay={cost.byDay} />
+        <SalesPanel sales={sales} saved={saved} sample={sample} save={saveSales} weekStart={weekStart} budgetCents={cost.hourlyCents} plan={t} byDay={cost.byDay} />
         <div className="section-head"><h2>People each day</h2><b className="sum">{usd(cost.hourlyCents)}<small> a week{other ? diff === 0 ? `, same as the ${otherName}` : `, ${usd(Math.abs(diff))} ${diff > 0 ? "more" : "less"} than the ${otherName}` : ""}</small></b></div>
         <HouseFilter value={focus} onChange={setFocus} />
         <div className="card scroll">
@@ -166,13 +167,46 @@ export function Budget({ planId, setPlanId, plan, hasSecond, weekStart, staff, o
 
 const AHEAD = 6;
 
+/** Two small pictures of the weeks ahead. The table under them has the same numbers. */
+function Graphs({ weeks, plan, target }: { weeks: readonly { week: LocalDate; sales: number }[]; plan: number; target: number }) {
+  const pct = weeks.map((w) => (plan / w.sales) * 100);
+  const top = Math.max(target, ...pct) * 1.15;
+  const most = Math.max(plan, ...weeks.map((w) => w.sales));
+  const k = (cents: number) => `$${Math.round(cents / 100_000)}k`;
+  const names = <div className="plot-weeks">{weeks.map((w) => <span key={w.week}>{shortDate(w.week)}</span>)}</div>;
+  return (
+    <div className="graphs">
+      <figure>
+        <figcaption>Labor % by week{target > 0 && <small><i className="key-line" />Target {target}%</small>}</figcaption>
+        <div className="plot">
+          {target > 0 && <span className="target-line" style={{ bottom: `${(target / top) * 84}%` }} />}
+          {weeks.map((w, i) => <div key={w.week} title={`${shortDate(w.week)}: ${pct[i]!.toFixed(1)}%`}><i className={`wide-bar ${target && pct[i]! > target ? "over" : ""}`} style={{ height: `${(pct[i]! / top) * 84}%` }}><b>{pct[i]!.toFixed(0)}%</b></i></div>)}
+        </div>
+        {names}
+      </figure>
+      <figure>
+        <figcaption>Sales and staff cost<small><i className="key sales-key" />Forecast <i className="key" />Planned staff</small></figcaption>
+        <div className="plot">
+          {weeks.map((w) => <div key={w.week} title={`${shortDate(w.week)}: ${usd(w.sales)} forecast, ${usd(plan)} planned`}><b>{k(w.sales)}</b><i className="pair" style={{ height: `${(w.sales / most) * 84}%` }}><i style={{ height: `${Math.min(100, (plan / w.sales) * 100)}%` }} /></i></div>)}
+        </div>
+        {names}
+      </figure>
+    </div>
+  );
+}
+
 /** What came in, what's likely next, and what this budget would be as a share of it. */
-function SalesPanel({ sales, saved, sample, save, weekStart, budgetCents, byDay }: { byDay: readonly number[]; sales: Sales; saved: Sales; sample: ReadonlySet<LocalDate>; save: (s: Sales, label: string) => void; weekStart: LocalDate; budgetCents: number }) {
+function SalesPanel({ sales, saved, sample, save, weekStart, budgetCents, plan, byDay }: { plan: LaborTemplate; byDay: readonly number[]; sales: Sales; saved: Sales; sample: ReadonlySet<LocalDate>; save: (s: Sales, label: string) => void; weekStart: LocalDate; budgetCents: number }) {
   const [more, setMore] = useState(false);
+  const [forecast, setForecast] = useState(false);
   const done = lastFullWeek();
   const next = project(sales, weekStart);
   const target = targetOf(sales);
-  const gap = next && target ? budgetCents - (next.cents * target) / 100 : 0;
+  /** What the target lets the week cost. */
+  const allowed = next && target ? (next.cents * target) / 100 : 0;
+  const hours = hoursIn(plan);
+  const avg = hours ? budgetCents / hours : 0;
+  const gap = allowed ? budgetCents - allowed : 0;
   const over = (cents: number) => target > 0 && budgetCents > (cents * target) / 100;
   const share = (cents: number) => (budgetCents && cents ? `${((budgetCents / cents) * 100).toFixed(1)}%` : "–");
   const expect = (week: LocalDate, pct: number) => {
@@ -190,11 +224,15 @@ function SalesPanel({ sales, saved, sample, save, weekStart, budgetCents, byDay 
         {sample.size > 0 && <span className="badge">Sample numbers until {saved.pos ?? POS[0]} is connected</span>}
       </div>
       <div className="figures">
-        <div><span>Sales, week of {shortDate(done)}</span><b>{actual ? usd(actual) : "–"}</b><small>{versus !== null && before ? `${versus === 0 ? "Even" : `${Math.abs(versus)}% ${versus > 0 ? "up" : "down"}`} on ${before.from}` : before ? `${usd(before.cents)} was ${before.from}` : "What you took in"}</small></div>
-        <div><span>Projected, week of {shortDate(weekStart)}</span><b>{next ? usd(next.cents) : "–"}</b><small>{next ? `From ${next.base.from}${next.trendWeeks && pct ? `, running ${Math.abs(pct)}% ${pct > 0 ? "ahead" : "behind"}` : ""}` : "Not enough past sales yet"}</small></div>
-        <div className={next && over(next.cents) ? "bad" : ""}><span>Hourly staff cost</span><b>{next ? share(next.cents) : "–"}</b><small>of projected sales</small></div>
-        <div className="target"><span>Labor target</span><span className="pct"><NumberBox value={target || null} max={100} decimals hint="–" label="Labor target, percent of sales. 0 for no target" onSave={(n) => save({ ...saved, target: n }, n ? `Labor target: ${n}% of sales` : "No labor target")} />%</span><small className={gap > 0 ? "bad" : ""}>{!target ? "No target" : !next || !budgetCents ? "of sales" : Math.abs(gap) < 50 ? "Right on it" : `${usd(Math.abs(gap))} ${gap > 0 ? "over" : "under"}`}</small></div>
+        <div><span>Sales forecast</span>{next ? <button className="open-figure" onClick={() => setForecast(true)}><b>{usd(next.cents)}</b><Icon name="right" /></button> : <b>–</b>}<small>{next ? `${shortDate(weekStart)}. Last week ${actual ? usd(actual) : "not in yet"}` : "Not enough past sales yet"}</small></div>
+        <div className="target"><span>Target labor</span><span className="pct"><NumberBox value={target || null} max={100} decimals hint="–" label="Labor target, percent of sales. 0 for no target" onSave={(n) => save({ ...saved, target: n }, n ? `Labor target: ${n}% of sales` : "No labor target")} />%</span><small>{target ? "of sales" : "No target"}</small></div>
+        <div><span>Budgeted hours</span><b>{allowed && avg ? Math.round(allowed / avg).toLocaleString("en-US") : "–"}</b><small>{hours ? `${Math.round(hours).toLocaleString("en-US")} planned` : "Nothing planned yet"}</small></div>
+        <div><span>Budgeted dollars</span><b>{allowed ? usd(allowed) : "–"}</b><small>{budgetCents ? `${usd(budgetCents)} planned` : "Nothing planned yet"}</small></div>
       </div>
+      {next && allowed > 0 && budgetCents > 0 && <p className={`plan-gap ${gap > 0 ? "bad" : ""}`}><b>{Math.abs(gap) < 50 ? "Your plan is on target" : `Your plan is ${usd(Math.abs(gap))} ${gap > 0 ? "over" : "under"}`}</b> at {share(next.cents)} of sales</p>}
+      <details className="how"><summary>How this is worked out</summary><p>Budgeted dollars are the sales forecast times your target. Budgeted hours are those dollars divided by {avg ? `$${(avg / 100).toFixed(2)}, the average hourly pay in your plan` : "the average hourly pay in your plan"}. Planned is what the people below cost. Hourly wages only.</p></details>
+      {next && budgetCents > 0 && <Graphs weeks={Array.from({ length: AHEAD }, (_, i) => addDays(weekStart, i * 7)).flatMap((week) => { const p = project(sales, week); return p ? [{ week, sales: p.cents }] : []; })} plan={budgetCents} target={target} />}
+      {forecast && <ForecastPanel sales={sales} week={weekStart} plan={plan} sample={sample.size > 0} onClose={() => setForecast(false)} />}
       {!sales.history && (
         <div className="quick start"><span>Use past sales from</span>{(Object.keys(HISTORY) as HistoryId[]).map((h) => <button key={h} onClick={() => save({ ...saved, history: h }, `Using ${HISTORY[h].name} past sales`)}>{HISTORY[h].name}</button>)}</div>
       )}

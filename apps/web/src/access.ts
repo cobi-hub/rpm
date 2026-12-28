@@ -96,7 +96,7 @@ export function canSetPay(rules: Rules, by: Level, target: Level): boolean {
 }
 export const whoSetsPay = (rules: Rules, target: Level) => levelsHere(rules).filter((l) => canSetPay(rules, l, target)).map((l) => levelWords(rules, l)).join(" or ") || "nobody right now";
 
-const SCREEN_NEEDS: Partial<Record<Screen, Permission>> = { schedule: "schedule", tonight: "schedule", budget: "budget", import: "people", writeups: "writeups", hiring: "hiring", cases: "cases", payday: "payroll", retention: "insights", timeliness: "insights", log: "schedule", company: "company", owner: "company", rules: "houseRules" };
+const SCREEN_NEEDS: Partial<Record<Screen, Permission>> = { schedule: "schedule", tonight: "schedule", budget: "budget", import: "people", writeups: "writeups", hiring: "hiring", cases: "cases", payday: "payroll", retention: "insights", timeliness: "insights", log: "schedule", requests: "schedule", company: "company", owner: "company", rules: "houseRules" };
 export function canOpen(rules: Rules, level: Level, screen: Screen): boolean {
   if (level === "employee") return screen === "staffapp";
   // Only an owner decides who gets in, so nobody can give themselves more.

@@ -178,3 +178,12 @@ From Cobi on a call unless marked as ours.
 - **Tapping a name** opens a quick card. "See more" opens the full file.
 - **Schedule** switches between shifts by position, people by position, and people by front or back of house.
 - We match what a competitor's page does, never its screen, wording, graphics or code.
+
+## Dec 28: requests, budget figures, a quieter Schedule
+- Schedule opens on the schedule. To-dos, money, sales and events sit in one line above it, closed until asked for, and stay as the person left them (kept per device). A brand new week or team starts with To do open, because the first step lives there. Asked for by Cobi: "I can just look at the schedule and I don't have to scroll through all of this stuff."
+- Every to-do can be hidden. Hidden ones are counted under To do and can come back, and a hidden warning still shows in "Set this schedule?". A day with a private event keeps a small Event mark, red while nobody is on it.
+- Every name shows its hours ("Jen A. 4p–12a"). Positions fold down to a count.
+- Side and positions are one small dropdown everywhere a list can be narrowed (Schedule, Budget, Requests, Retention, Timeliness, messages).
+- Requests: coverage, time off and availability, split into waiting on you and waiting on teammates. Same ground as Kronto, own look and wording. Swaps that meet the house rules skip the manager. All sample requests.
+- Budget leads with sales forecast, target labor, budgeted hours and budgeted dollars. Budgeted dollars is forecast times target, kept apart from what the plan costs. The forecast opens by day with average week, seasonality and week forecast, and is the same number as Projected on Schedule.
+- Made-up history (tardiness, pay, reviews) only shows for made-up people: a sample person renamed to a real name loses it.
