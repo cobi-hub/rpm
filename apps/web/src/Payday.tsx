@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { LocalDate, Location, TipMethod } from "@rpm/core";
-import { TIP_OUT_PCT, cents, demoPerson, demoRole, demoWeek, DEMO_ROLES, nightClosed, nightLeft, weekClosed, payrollText, byPosition, clockOut, type Act, type Demo, type DemoWeek, type Issue } from "./demo.js";
+import { TIP_OUT_PCT, cents, demoPerson, demoRole, demoWeek, DEMO_ROLES, nightClosed, nightLeft, weekClosed, payrollText, byPosition, askCounsel, chargeIsWages, notChecked, clockOut, type Act, type Demo, type DemoWeek, type Issue } from "./demo.js";
 import { clock, DAY, dayDate, hrs, shortDate, usd } from "./model.js";
 import { SampleHero, Todo } from "./Sample.js";
 import { Panel, Segmented, Switch } from "./ui.js";
@@ -20,7 +20,7 @@ export function Payday({ week, start, house, demo, act, setRules, say }: { week:
     <>
       <SampleHero title="Hours and tips" sub={`Week of ${shortDate(week)}`} needs="the time clock and your POS are connected"><Segmented label="View" value={tab} options={TABS.map((x) => (x.id === "close" ? { ...x, alert: d.open.length } : x))} onChange={setTab} /></SampleHero>
       <main className="wrap">
-        {tab === "close" ? <Close {...{ d, demo, act, setWho, toNight, say, fix: setFixing }} /> : tab === "night" ? <Night {...{ d, day, setDay, setWho, demo, act, fix: setFixing }} /> : tab === "week" ? <Week {...{ d, demo, setWho, toNight }} /> : <Rules demo={demo} setRules={setRules} />}
+        {tab === "close" ? <Close {...{ d, house, demo, act, setWho, toNight, say, fix: setFixing }} /> : tab === "night" ? <Night {...{ d, day, setDay, setWho, demo, act, fix: setFixing }} /> : tab === "week" ? <Week {...{ d, demo, setWho, toNight }} /> : <Rules demo={demo} house={house} setRules={setRules} />}
       </main>
       {fixing ? <Fix key={fixing.id} issue={fixing} now={d} after={(v) => demoWeek(week, house, { ...demo, done: { ...demo.done, [fixing.id]: v } })} onClose={() => setFixing(null)} save={(v, label) => { act(fixing.id, v, label); setFixing(null); }} />
         : who && <PersonWeek d={d} id={who} onClose={() => setWho(null)} fix={setFixing} />}
@@ -75,7 +75,7 @@ function Issues({ list, demo, act, fix }: { list: DemoWeek["issues"]; demo: Demo
   })}</ul>;
 }
 
-function Close({ d, demo, act, setWho, toNight, say, fix }: { fix: (i: Issue) => void; d: DemoWeek; demo: Demo; act: Act; setWho: (id: string) => void; toNight: (n: number) => void; say: (t: string) => void }) {
+function Close({ d, house, demo, act, setWho, toNight, say, fix }: { fix: (i: Issue) => void; d: DemoWeek; house: Location; demo: Demo; act: Act; setWho: (id: string) => void; toNight: (n: number) => void; say: (t: string) => void }) {
   const id = `${d.week}:closed`;
   const closed = weekClosed(d, demo);
   const left = d.open.length;
@@ -83,24 +83,25 @@ function Close({ d, demo, act, setWho, toNight, say, fix }: { fix: (i: Issue) =>
   return (
     <>
       <div className="figures four">
-        <div><span>Hours worked</span><b>{hrs(d.workedMinutes)}</b><small>{hrs(d.scheduledMinutes)} scheduled</small></div>
-        <div><span>Wages</span><b>{usd(d.laborCents)}</b><small>Before taxes</small></div>
-        <div><span>Overtime</span><b>{hrs(d.overtimeMinutes)}</b><small>hours</small></div>
+        <div><span>Overtime</span><b>{hrs(d.overtimeMinutes)} <i>{d.overtimeMinutes === 60 ? "hour" : "hours"}</i></b><small>{cents(d.overtimeCents)} extra{chargeIsWages(house) || !d.overtimeMinutes ? "" : `, ${hrs(d.overtimeMinutes - d.doubleMinutes)} at 1.5x, ${hrs(d.doubleMinutes)} at 2x`}</small></div>
+        <div><span>{d.extraName}</span><b>{d.extraDays} <i>{d.extraDays === 1 ? "day" : "days"}</i></b><small>{cents(d.extraCents)} extra</small></div>
+        <div><span>Wages</span><b>{usd(d.laborCents)}</b><small>{hrs(d.workedMinutes)} hours, {hrs(d.scheduledMinutes)} scheduled</small></div>
         <div><span>Tips</span><b>{usd(d.nights.reduce((n, x) => n + x.cardCents + x.cashCents, 0))}</b><small>Card and cash</small></div>
       </div>
       <div className="nights" role="group" aria-label="Nights">{d.nights.map((n, i) => <button key={n.date} onClick={() => toNight(i)}><b>{DAY[i]}</b><small className={n.open ? "warn" : ""}>{n.open ? `${n.open} to check` : "Clear"}</small></button>)}</div>
-      <div className="section-head"><h2>{closed ? "This week is closed" : left ? `${left} to clear before payroll` : "Everything is clear"}</h2></div>
+      <div className="section-head"><h2>{closed ? "This week is closed" : left ? `${left} to clear before payroll` : "Nothing left to clear"}</h2></div>
       {!closed && <Issues list={d.issues} demo={demo} act={act} fix={fix} />}
       <div className="row">
         <button className="secondary" onClick={copy} disabled={left > 0}>Copy for payroll</button>
         {closed ? <button className="secondary" onClick={() => act(id, null, "Week reopened")}>Reopen the week</button> : <button className="primary" disabled={left > 0} onClick={() => act(id, "yes", "Week closed")}>Close the week</button>}
       </div>
       <p className="note">Closing doesn't send anything. No payroll company is connected yet.</p>
+      <details className="how"><summary>Not checked yet</summary><p>{notChecked(house).join(". ")}. These need the time clock, so check them yourself for now.</p></details>
       <h2>Everyone this week</h2>
       <div className="scroll"><table className="sheet">
-        <thead><tr><th scope="col">Name</th><th scope="col" className="num extra">Scheduled</th><th scope="col" className="num">Worked</th><th scope="col" className="num extra">Overtime</th><th scope="col" className="num">Wages</th><th scope="col" className="num">Tips</th></tr></thead>
+        <thead><tr><th scope="col">Name</th><th scope="col" className="num extra">Scheduled</th><th scope="col" className="num">Worked</th><th scope="col" className="num extra">Overtime</th><th scope="col" className="num extra">{d.extraName}</th><th scope="col" className="num">Wages</th><th scope="col" className="num">Tips</th></tr></thead>
         <tbody>{[...d.people].sort((a, b) => b.open - a.open).map((p) => (
-          <tr key={p.id}><th scope="row"><button className="link" onClick={() => setWho(p.id)}>{demoPerson(p.id).name}</button>{p.open > 0 && <small className="warn">{p.open} to check</small>}</th><td className="num extra">{hrs(p.scheduled)}</td><td className="num">{hrs(p.worked)}</td><td className="num extra">{p.overtime ? hrs(p.overtime) : "–"}</td><td className="num">{cents(p.wagesCents)}</td><td className="num">{cents(p.tipsCents)}</td></tr>
+          <tr key={p.id}><th scope="row"><button className="link" onClick={() => setWho(p.id)}>{demoPerson(p.id).name}</button>{p.open > 0 && <small className="warn">{p.open} to check</small>}</th><td className="num extra">{hrs(p.scheduled)}</td><td className="num">{hrs(p.worked)}</td><td className="num extra">{p.overtime ? hrs(p.overtime) : "–"}</td><td className="num extra">{p.extraDays ? `${p.extraDays} ${p.extraDays === 1 ? "day" : "days"}` : "–"}</td><td className="num">{cents(p.wagesCents)}</td><td className="num">{cents(p.tipsCents)}</td></tr>
         ))}</tbody>
       </table></div>
     </>
@@ -123,6 +124,7 @@ function Night({ d, day, setDay, setWho, demo, act, fix }: { fix: (i: Issue) => 
         <div><span>Card tips</span><b>{cents(n.cardCents)}</b><small>From the register</small></div>
         <div><span>Cash tips</span><b>{cents(n.cashCents)}</b><small>Declared</small></div>
       </div>
+      {n.chargeCents > 0 && <p className="note"><b>{cents(n.chargeCents)} party service charge</b> is paid as wages to the people who worked it, so it isn't in the tips.</p>}
       {n.pools.length > 0 && <dl className="facts pools">{n.pools.map((p) => <div key={p.name}><dt>{p.name} pool<small>{p.people} {p.people === 1 ? "person" : "people"}</small></dt><dd>{cents(p.cents)}</dd></div>)}</dl>}
       {issues.length > 0 && <Issues list={issues} demo={demo} act={act} fix={fix} />}
       <div className="scroll"><table className="sheet">
@@ -151,7 +153,7 @@ function Week({ d, demo, setWho, toNight }: { demo: Demo; d: DemoWeek; setWho: (
           <tr key={p.id}><th scope="row"><button className="link" onClick={() => setWho(p.id)}>{demoPerson(p.id).name}</button><small>{demoRole(demoPerson(p.id).roles[0]!.roleId)}</small></th>
             {d.nights.map((n) => {
               const share = n.shares.find((s) => s.employeeId === p.id);
-              const missed = !share && d.punches.some((x) => x.personId === p.id && x.date === n.date);
+              const missed = !share && !d.outOfPool.has(p.id) && d.punches.some((x) => x.personId === p.id && x.date === n.date);
               return <td key={n.date} className={`num ${missed ? "bad" : ""}`}>{share ? (share.totalCents ? cents(share.totalCents) : "–") : missed ? "Missing" : "–"}</td>;
             })}
             <td className="num"><b>{cents(p.tipsCents)}</b></td></tr>
@@ -176,7 +178,7 @@ const METHODS: { id: TipMethod; label: string; sub: string }[] = [
   { id: "hours", label: "Hours only", sub: "Everyone earns the same for each hour." },
   { id: "points", label: "Points only", sub: "Each position gets its points for the night, however long the shift." },
 ];
-function Rules({ demo, setRules }: { demo: Demo; setRules: (d: Partial<Demo>, label: string) => void }) {
+function Rules({ demo, house, setRules }: { demo: Demo; house: Location; setRules: (d: Partial<Demo>, label: string) => void }) {
   const method = demo.method ?? "points_x_hours";
   const pct = demo.tipOutPct ?? TIP_OUT_PCT;
   const pts = (id: string) => demo.points?.[id] ?? DEMO_ROLES.find((r) => r.id === id)!.tipPoints;
@@ -188,15 +190,15 @@ function Rules({ demo, setRules }: { demo: Demo; setRules: (d: Partial<Demo>, la
         <Switch label="Tip out runners and hosts" note={demo.tipOut ? `On. People who take checks give ${pct}% of their tips to those who don't, shared by hours.` : "Off. People who don't take checks, like runners and hosts, get no tips."} on={!!demo.tipOut} onChange={(tipOut) => setRules({ tipOut }, tipOut ? "Runners and hosts are tipped out" : "No tipping out")} />
         {demo.tipOut && <ul className="dues"><li className="due"><b>Share of each person's tips</b><div className="stepper"><button aria-label="One percent less" disabled={pct <= 1} onClick={() => setRules({ tipOutPct: pct - 1 }, `Tip out ${pct - 1}%`)}>−</button><b>{pct}%</b><button aria-label="One percent more" disabled={pct >= 40} onClick={() => setRules({ tipOutPct: pct + 1 }, `Tip out ${pct + 1}%`)}>+</button></div></li></ul>}
       </> : <>
-      <Switch label="Private parties have their own pool" note={demo.events ? "On. A party's service charge goes only to the people who worked it. See Thursday." : "Off. A party's service charge goes into the night's pool."} on={!!demo.events} onChange={(events) => setRules({ events }, events ? "Private parties are separate" : "Private parties join the pool")} />
+      {chargeIsWages(house) ? <p className="note"><b>Private parties:</b> New York counts a party's service charge as wages. It goes to the people who worked it and raises their overtime rate.</p> : <Switch label="Private parties have their own pool" note={demo.events ? "On. A party's service charge goes only to the people who worked it. See Thursday." : "Off. A party's service charge goes into the night's pool."} on={!!demo.events} onChange={(events) => setRules({ events }, events ? "Private parties are separate" : "Private parties join the pool")} />}
       <Switch label="Lunch and dinner are separate" note={demo.meals ? "On. Each meal's tips go to the people who worked it. See Saturday." : "Off. The whole day is one pool."} on={!!demo.meals} onChange={(meals) => setRules({ meals }, meals ? "Lunch and dinner are separate" : "One pool for the day")} />
       <h2>How the pool is split</h2>
       <div className="options">{METHODS.map((m) => <button key={m.id} aria-pressed={m.id === method} onClick={() => setRules({ method: m.id }, m.label)}><b>{m.label}</b><small>{m.sub}</small></button>)}</div>
       {method !== "hours" && <><h2>Points</h2><ul className="dues">{DEMO_ROLES.map((r) => (
-        <li key={r.id} className="due"><b>{r.name}</b><div className="stepper"><button aria-label={`One less for ${r.name}`} disabled={pts(r.id) <= 1} onClick={() => set(r.id, pts(r.id) - 1)}>−</button><b>{pts(r.id)}</b><button aria-label={`One more for ${r.name}`} disabled={pts(r.id) >= 20} onClick={() => set(r.id, pts(r.id) + 1)}>+</button></div></li>
+        <li key={r.id} className="due"><b>{r.name}{askCounsel(r.id, house) && <small className="warn">Ask your lawyer before they share</small>}</b><div className="stepper"><button aria-label={`One less for ${r.name}`} disabled={pts(r.id) <= 1} onClick={() => set(r.id, pts(r.id) - 1)}>−</button><b>{pts(r.id)}</b><button aria-label={`One more for ${r.name}`} disabled={pts(r.id) >= 20} onClick={() => set(r.id, pts(r.id) + 1)}>+</button></div></li>
       ))}</ul></>}
       </>}
-      <p className="note">{demo.direct ? "" : "Managers and owners are never in the pool. "}Before you change this for real, tell your staff and check with Jen what notice your state needs.</p>
+      <p className="note">{demo.direct ? "" : "Managers and owners can't share in the pool. "}Before you change this for real, tell your staff and check with Jen what notice your state needs.</p>
     </div>
   );
 }
@@ -208,7 +210,10 @@ function PersonWeek({ d, id, onClose, fix }: { fix: (i: Issue) => void; d: DemoW
   return (
     <div className="over"><Panel title={who.name} sub={`${demoRole(who.roles[0]!.roleId)}, week of ${shortDate(d.week)}. Sample.`} onClose={onClose}>
       <dl className="facts">
-        <div><dt>Wages</dt><dd>{cents(p.wagesCents)}<small>{hrs(p.worked)} hours{p.overtime > 0 && `, ${hrs(p.overtime)} overtime`}</small></dd></div>
+        <div><dt>Wages</dt><dd>{cents(p.wagesCents)}<small>{hrs(p.worked)} hours</small></dd></div>
+        {p.overtime > 0 && <div><dt>Overtime</dt><dd>{hrs(p.overtime)} hours<small>{cents(p.overtimeCents)} extra, in wages</small></dd></div>}
+        {p.extraDays > 0 && <div><dt>{d.extraName}</dt><dd>{p.extraDays} {p.extraDays === 1 ? "day" : "days"}<small>{cents(p.extraCents)} extra, in wages</small></dd></div>}
+        {p.chargeCents > 0 && <div><dt>Party service charge</dt><dd>{cents(p.chargeCents)}<small>In wages</small></dd></div>}
         <div><dt>Tips</dt><dd>{cents(p.tipsCents)}<small>{cents(rate)} an hour</small></dd></div>
         <div><dt>Total</dt><dd>{cents(p.wagesCents + p.tipsCents)}</dd></div>
       </dl>
@@ -217,7 +222,7 @@ function PersonWeek({ d, id, onClose, fix }: { fix: (i: Issue) => void; d: DemoW
         const mine = d.punches.filter((x) => x.personId === id && x.date === n.date);
         const share = n.shares.find((s) => s.employeeId === id);
         const wrong = d.open.filter((i) => i.ask && i.personId === id && i.date === n.date);
-        return <div key={n.date}><dt>{dayDate(n.date)}</dt><dd>{mine.length ? <>{share ? cents(share.totalCents) : <span className="bad">No tips</span>}<small>{mine.map((x, k) => <span key={x.id} className={x.end ? "" : "bad"}>{k > 0 && ", "}{clock(x.start.slice(11, 16))} to {x.end ? clock(x.end.slice(11, 16)) : "no clock-out"}</span>)}</small>{wrong.map((i) => <span key={i.id} className="day-fix">{mine.every((x) => x.end) && share && <small className="bad">{i.title}</small>}<button className="secondary" aria-label={`Fix ${i.title.toLowerCase()}`} onClick={() => fix(i)}>Fix</button></span>)}</> : "Off"}</dd></div>;
+        return <div key={n.date}><dt>{dayDate(n.date)}</dt><dd>{mine.length ? <>{share ? cents(share.totalCents) : d.outOfPool.has(id) ? "Not in the pool" : <span className="bad">No tips</span>}<small>{mine.map((x, k) => <span key={x.id} className={x.end ? "" : "bad"}>{k > 0 && ", "}{clock(x.start.slice(11, 16))} to {x.end ? clock(x.end.slice(11, 16)) : "no clock-out"}</span>)}</small>{wrong.map((i) => <span key={i.id} className="day-fix">{mine.every((x) => x.end) && share && <small className="bad">{i.title}</small>}<button className="secondary" aria-label={`Fix ${i.title.toLowerCase()}`} onClick={() => fix(i)}>Fix</button></span>)}</> : "Off"}</dd></div>;
       })}</dl>
     </Panel></div>
   );

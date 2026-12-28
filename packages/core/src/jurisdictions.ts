@@ -1,10 +1,11 @@
 import type { Cents } from "./money.js";
+import type { LocalDate } from "./time.js";
 
 /**
  * Wage-and-hour rules by jurisdiction. Every figure carries its source.
  * Source of record: the Littler guides in My Drive/RPM (2026 editions).
- * Rates change every January 1 (NY, CA) and July 1 (City of LA) — these tables must be
- * versioned by effective date before they drive real payroll.
+ * Rates change every January 1 (NY, CA) and July 1 (City of LA) — use
+ * jurisdictionOn(code, date) wherever a rate matters, so a change applies from its own day.
  */
 export type JurisdictionCode = "US-FED" | "US-NY-NYC" | "US-NY-REST" | "US-CA";
 
@@ -114,6 +115,17 @@ export const JURISDICTIONS: Readonly<Record<JurisdictionCode, Jurisdiction>> = {
     ],
   },
 };
+
+/** Known changes, by the first day they apply. Only rates that are already law go in here. */
+const CHANGES: Partial<Record<JurisdictionCode, readonly { from: LocalDate; minimumWageCents: Cents }[]>> = {
+  "US-CA": [{ from: "2027-01-01", minimumWageCents: 1740 }],
+};
+/** The rules as they stand on one day. A week that crosses January 1 has two sets of rates. */
+export function jurisdictionOn(code: JurisdictionCode, date: LocalDate): Jurisdiction {
+  const j = JURISDICTIONS[code];
+  const now = CHANGES[code]?.filter((c) => c.from <= date).at(-1);
+  return now ? { ...j, effectiveDate: now.from, minimumWageCents: now.minimumWageCents } : j;
+}
 
 /** Local minimum wage ordinances referenced by locations. */
 export const LOCAL_MINIMUM_WAGES = {

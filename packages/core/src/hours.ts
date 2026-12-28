@@ -21,7 +21,11 @@ export interface EmployeeWeekPay {
   doubleTimeMinutes: number;
   /** Sum of minutes x rate for every hour worked. */
   straightTimeCents: Cents;
-  /** Weighted-average regular rate across all rates worked this week (cents/hour). */
+  /** Tip credit taken. Never paid out, but it counts in the regular rate. */
+  tipCreditCents: Cents;
+  /** Other pay for hours worked, like a party's service charge paid as wages. */
+  otherWagesCents: Cents;
+  /** Everything earned for the hours worked, tip credit included, over the hours (cents/hour). */
   regularRateCents: number;
   /** Extra 0.5x on OT minutes and 1.0x on DT minutes, at the regular rate. */
   premiumCents: Cents;
@@ -38,11 +42,13 @@ export function workedMinutes(shift: Shift): number {
  * Regular / overtime / double-time split for one employee's workweek.
  *
  * A shift belongs to the workday it starts on. Daily thresholds apply first, then weekly
- * overtime applies to regular minutes beyond the weekly threshold. Premium pay uses the
- * weighted-average regular rate so people who work two roles at two rates are paid correctly.
+ * overtime applies to regular minutes beyond the weekly threshold. Premium pay uses the regular
+ * rate: straight wages, the tip credit taken and other wages, over all hours worked. So two rates,
+ * a tipped cash wage and a service charge paid as wages all come out right. Spread of hours,
+ * split-shift and call-in pay stay out of it.
  *
  * Out of scope here, handled by payroll before this is used for real pay: non-discretionary
- * bonuses in the regular rate, tip-credit OT math, alternative workweek schedules.
+ * bonuses in the regular rate, alternative workweek schedules.
  */
 export function computeEmployeeWeek(params: {
   employeeId: string;
@@ -50,6 +56,9 @@ export function computeEmployeeWeek(params: {
   shifts: ReadonlyArray<Shift>;
   rules: OvertimeRules;
   rateFor: (shift: Shift) => Cents;
+  /** Tip credit an hour on this shift. Leave out where none is taken. */
+  tipCreditFor?: (shift: Shift) => Cents;
+  otherWagesCents?: Cents;
 }): EmployeeWeekPay {
   const { employeeId, weekStart, rules, rateFor } = params;
   const dates = weekDates(weekStart);
@@ -60,10 +69,13 @@ export function computeEmployeeWeek(params: {
 
   const minutesByDate = new Map<LocalDate, number>();
   let straight = 0;
+  let credit = 0;
+  const other = params.otherWagesCents ?? 0;
   for (const s of mine) {
     const w = workedMinutes(s);
     minutesByDate.set(dateOf(s.start), (minutesByDate.get(dateOf(s.start)) ?? 0) + w);
     straight += rateTimesMinutes(rateFor(s), w);
+    credit += rateTimesMinutes(params.tipCreditFor?.(s) ?? 0, w);
   }
 
   const workedAllSeven = rules.seventhConsecutiveDay === true && dates.every((d) => (minutesByDate.get(d) ?? 0) > 0);
@@ -98,7 +110,7 @@ export function computeEmployeeWeek(params: {
   const worked = sum("workedMinutes");
   const otMin = sum("overtimeMinutes");
   const dtMin = sum("doubleTimeMinutes");
-  const regularRate = worked > 0 ? (straight * 60) / worked : 0;
+  const regularRate = worked > 0 ? ((straight + credit + other) * 60) / worked : 0;
   const premium = rateTimesMinutes(regularRate, otMin) * 0.5 + rateTimesMinutes(regularRate, dtMin);
 
   return {
@@ -109,8 +121,10 @@ export function computeEmployeeWeek(params: {
     overtimeMinutes: otMin,
     doubleTimeMinutes: dtMin,
     straightTimeCents: Math.round(straight),
+    tipCreditCents: Math.round(credit),
+    otherWagesCents: other,
     regularRateCents: regularRate,
     premiumCents: Math.round(premium),
-    totalCents: Math.round(straight + premium),
+    totalCents: Math.round(straight + premium + other),
   };
 }

@@ -2,7 +2,7 @@ import type { Cents } from "./money.js";
 import type { Employee, Location, Role, Shift } from "./types.js";
 import { JURISDICTIONS } from "./jurisdictions.js";
 import { computeEmployeeWeek, type EmployeeWeekPay } from "./hours.js";
-import { evaluateSchedule, resolveRate } from "./compliance.js";
+import { evaluateSchedule, resolveRate, resolveTipCredit } from "./compliance.js";
 import { expandTemplate, type LaborTemplate } from "./budget.js";
 import { longRuns, shortRests, watchPerson, type Watch } from "./watch.js";
 import { dateOf, toMinutes, weekdayOf, type LocalDate, type Weekday } from "./time.js";
@@ -101,6 +101,7 @@ function weekFor(ctx: StaffingContext, employeeId: string, shifts: ReadonlyArray
     shifts,
     rules: JURISDICTIONS[ctx.location.jurisdiction].overtime,
     rateFor: (s) => resolveRate(s, ctx.roles, ctx.staff),
+    tipCreditFor: (s) => resolveTipCredit(s, ctx.location, ctx.roles, ctx.staff),
   });
 }
 

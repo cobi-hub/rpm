@@ -1,6 +1,6 @@
 import type { Cents } from "./money.js";
 import { rateTimesMinutes } from "./money.js";
-import { JURISDICTIONS, minimumWageFor } from "./jurisdictions.js";
+import { jurisdictionOn, minimumWageFor } from "./jurisdictions.js";
 import type { Employee, Location, Role, Shift } from "./types.js";
 import { computeEmployeeWeek, workedMinutes, type EmployeeWeekPay } from "./hours.js";
 import { dateOf, toMinutes, type LocalDate } from "./time.js";
@@ -21,6 +21,8 @@ export interface ScheduleEvaluation {
   scheduledCents: Cents;
   premiumsCents: Cents;
   byEmployee: EmployeeWeekPay[];
+  /** Spread-of-hours and split-shift pay by person, on top of their week. */
+  extraPayCents: Readonly<Record<string, Cents>>;
   flags: Flag[];
 }
 
@@ -32,6 +34,8 @@ export interface EvaluateInput {
   employees: ReadonlyArray<Employee>;
   /** Overrides location.weeklyLaborBudgetCents. */
   budgetCents?: Cents;
+  /** Pay beyond the hourly rate that counts as wages for the week's hours, by employee. */
+  otherWagesCents?: Readonly<Record<string, Cents>>;
 }
 
 export function resolveRate(shift: Shift, roles: ReadonlyArray<Role>, employees: ReadonlyArray<Employee>): Cents {
@@ -44,14 +48,25 @@ export function resolveRate(shift: Shift, roles: ReadonlyArray<Role>, employees:
   return role.defaultRateCents;
 }
 
+/** What the house may leave off the cash wage because of tips: only for tipped work paid under the minimum, and never more than the state allows. */
+export function resolveTipCredit(shift: Shift, location: Location, roles: ReadonlyArray<Role>, employees: ReadonlyArray<Employee>): Cents {
+  const j = jurisdictionOn(location.jurisdiction, dateOf(shift.start));
+  const most = j.tipCredit?.foodServiceWorker?.creditCents;
+  if (!most) return 0;
+  const tipped = employees.find((e) => e.id === shift.employeeId)?.roles.find((r) => r.roleId === shift.roleId)?.tipped ?? roles.find((r) => r.id === shift.roleId)?.tipEligible;
+  return tipped ? Math.min(most, Math.max(0, minimumWageFor(j, location.minimumWageCents) - resolveRate(shift, roles, employees))) : 0;
+}
+
 /**
  * Run every check on a proposed week. This is what fires when a manager hits "set schedule":
  * cost vs budget, projected OT, NY spread of hours, CA split shifts, double-booking, open slots.
  */
 export function evaluateSchedule(input: EvaluateInput): ScheduleEvaluation {
   const { location, weekStart, shifts, roles, employees } = input;
-  const j = JURISDICTIONS[location.jurisdiction];
-  const minWage = minimumWageFor(j, location.minimumWageCents);
+  const j = jurisdictionOn(location.jurisdiction, weekStart);
+  const minWageOn = (date: LocalDate) => minimumWageFor(jurisdictionOn(location.jurisdiction, date), location.minimumWageCents);
+  const extraPay: Record<string, Cents> = {};
+  const addExtra = (id: string, cents: Cents) => { extraPay[id] = (extraPay[id] ?? 0) + cents; };
   const rateFor = (s: Shift) => resolveRate(s, roles, employees);
   const flags: Flag[] = [];
 
@@ -84,7 +99,7 @@ export function evaluateSchedule(input: EvaluateInput): ScheduleEvaluation {
       }
     }
 
-    const week = computeEmployeeWeek({ employeeId: eid, weekStart, shifts: mine, rules: j.overtime, rateFor });
+    const week = computeEmployeeWeek({ employeeId: eid, weekStart, shifts: mine, rules: j.overtime, rateFor, tipCreditFor: (s) => resolveTipCredit(s, location, roles, employees), otherWagesCents: input.otherWagesCents?.[eid] ?? 0 });
     byEmployee.push(week);
     if (week.overtimeMinutes > 0 || week.doubleTimeMinutes > 0) {
       flags.push({
@@ -105,10 +120,12 @@ export function evaluateSchedule(input: EvaluateInput): ScheduleEvaluation {
       const firstStart = Math.min(...dayShifts.map((s) => toMinutes(s.start)));
       const lastEnd = Math.max(...dayShifts.map((s) => toMinutes(s.end)));
       const spread = lastEnd - firstStart;
+      const minWage = minWageOn(date);
 
       if (j.spreadOfHours && spread > j.spreadOfHours.thresholdMinutes) {
         const premium = minWage; // one hour at the basic minimum wage, regardless of rate (hospitality)
         premiums += premium;
+        addExtra(eid, premium);
         flags.push({ kind: "SPREAD_OF_HOURS", severity: "warn", employeeId: eid, date, spreadMinutes: spread, premiumCents: premium });
       }
 
@@ -123,6 +140,7 @@ export function evaluateSchedule(input: EvaluateInput): ScheduleEvaluation {
           const floor = rateTimesMinutes(minWage, worked + 60);
           const premium = Math.max(0, Math.round(floor - earned));
           premiums += premium;
+          addExtra(eid, premium);
           flags.push({ kind: "SPLIT_SHIFT", severity: premium > 0 ? "warn" : "info", employeeId: eid, date, gapMinutes: maxGap, premiumCents: premium });
         }
       }
@@ -140,6 +158,7 @@ export function evaluateSchedule(input: EvaluateInput): ScheduleEvaluation {
     scheduledCents: scheduled,
     premiumsCents: Math.round(premiums + byEmployee.reduce((a, w) => a + w.premiumCents, 0)),
     byEmployee,
+    extraPayCents: extraPay,
     flags,
   };
 }

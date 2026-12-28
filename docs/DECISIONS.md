@@ -188,3 +188,13 @@ From Cobi on a call unless marked as ours.
 - Budget leads with sales forecast, target labor, budgeted hours and budgeted dollars. Budgeted dollars is forecast times target, kept apart from what the plan costs. The forecast opens by day with average week, seasonality and week forecast, and is the same number as Projected on Schedule.
 - Made-up history (tardiness, pay, reviews) only shows for made-up people: a sample person renamed to a real name loses it.
 - Mac navigation is a slim strip of icons down the left that opens over the page on hover or keyboard focus, with every other screen under the main four. iPhone keeps its tabs and menu, and so does an iPad, which has no hover.
+
+## Dec 28: overtime, spread of hours and tips follow the guides
+- The regular rate is everything earned for the hours worked (cash wages, tip credit taken, a service charge paid as wages) over the hours. New York tipped overtime at $11.35 for 43 hours is $513.55, not $505.08. Schedule's overtime estimates use the same math.
+- Spread-of-hours and split-shift pay belongs to the person who earned it, and has its own column in the payroll copy, as do overtime and party service charges. People now add up to the week's total.
+- New York: a party's service charge is wages for the people who worked it. California is unchanged until counsel answers.
+- Overtime and spread of hours lead the page, with hours or days and dollars. Approving means "seen". It never decides whether it's paid.
+- A manager in the tip pool is a red problem with a Fix. In New York a position off the state's list says to ask a lawyer first.
+- What needs real punches says "Not checked yet": side work, short tips, breaks, people sent home early.
+- Minimum wage goes by date: California is $17.40 from January 1, 2027. The New York proposal for March 2027 isn't law, so it isn't in.
+- Not built: the card fee setting, hours added up across related restaurants, and the manager check on the restaurant's own team. The last two need sign-ins and one person linked between restaurants.

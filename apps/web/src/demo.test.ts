@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byPosition, demoWeek, nightClosed, forgotClockOut, nightLeft, type Demo } from "./demo.js";
+import { byPosition, demoWeek, nightClosed, forgotClockOut, nightLeft, payrollText, type Demo } from "./demo.js";
 import { houseFor } from "./model.js";
 
 const week = "2026-12-21";
@@ -10,13 +10,33 @@ describe("sample hours and tips", () => {
       for (const n of demoWeek(week, house("nyc"), { method }).nights) expect(n.shares.reduce((s, x) => s + x.totalCents, 0)).toBe(n.cardCents + n.cashCents);
   });
   it("keeps parties and lunch apart without losing a cent", () => {
-    const d = demoWeek(week, house("nyc"), { events: true, meals: true });
+    const d = demoWeek(week, house("la"), { events: true, meals: true });
     for (const n of d.nights) expect(n.shares.reduce((s, x) => s + x.totalCents, 0)).toBe(n.cardCents + n.cashCents);
     expect(d.nights[3]!.pools.map((p) => p.name)).toEqual(["Dinner", "Private party"]);
     expect(d.nights[3]!.shares.filter((s) => ["demo-sam", "demo-rui"].includes(s.employeeId)).reduce((n, s) => n + s.totalCents, 0)).toBe(64_000);
     expect(d.nights[5]!.pools.map((p) => [p.name, p.people])).toEqual([["Dinner", 8], ["Lunch", 1]]);
     expect(d.nights[5]!.shares.filter((s) => s.employeeId === "demo-lee")).toHaveLength(1);
     expect(d.nights[0]!.pools).toEqual([]);
+  });
+  it("pays people exactly what the week's total says, with every kind of pay in the payroll copy", () => {
+    for (const place of ["nyc", "la"] as const) {
+      const d = demoWeek(week, house(place), {});
+      expect(d.people.reduce((n, p) => n + p.wagesCents, 0)).toBe(d.laborCents);
+      for (const p of d.people) expect(p.hourlyCents + p.overtimeCents + p.extraCents + p.chargeCents).toBe(p.wagesCents);
+      const [head, ...rows] = payrollText(d).split("\n").slice(1).map((r) => r.split("\t"));
+      expect(head).toContain(d.extraName);
+      for (const r of rows) expect(r.slice(3, -1).reduce((n, x) => n + Number(x), 0)).toBeCloseTo(Number(r.at(-1)), 5);
+    }
+  });
+  it("pays a New York party's service charge as wages, never as tips", () => {
+    const d = demoWeek(week, house("nyc"), {});
+    expect(d.people.reduce((n, p) => n + p.chargeCents, 0)).toBe(64_000);
+    expect(d.nights[3]!.cardCents).toBe(demoWeek(week, house("la"), {}).nights[3]!.cardCents - 64_000);
+  });
+  it("takes a manager out of the pool and shares their part with everyone else", () => {
+    const d = demoWeek(week, house("nyc"), { done: { [`${week}:manager`]: "out" } });
+    expect(d.people.find((p) => p.id === "demo-dev")!.tipsCents).toBe(0);
+    for (const n of d.nights) expect(n.shares.reduce((s, x) => s + x.totalCents, 0)).toBe(n.cardCents + n.cashCents);
   });
   it("clears every issue in both states, and adds the missing person to the pool", () => {
     for (const place of ["nyc", "la"] as const) {

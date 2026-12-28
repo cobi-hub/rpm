@@ -702,7 +702,7 @@ function Thinking({ view, previous, duplicate, saveWeek, fill, select, loadSampl
       case "split":
         return <Card key={f.key} hide={() => hide(f.key)} tone="warn" tag="Split shift" title={`${f.who}, ${dayDate(f.date)}${seePay ? `: ${usd(f.costCents)}` : ""}`} detail="Two shifts with a long gap between them add pay." />;
       case "spread":
-        return <Card key={f.key} hide={() => hide(f.key)} tone="warn" tag="Long day" title={`${f.who}, ${dayDate(f.date)}${seePay ? `: ${usd(f.costCents)}` : ""}`} detail="More than 10 hours from start to finish adds pay." />;
+        return <Card key={f.key} hide={() => hide(f.key)} tone="warn" tag="Spread of hours" title={`${f.who}, ${dayDate(f.date)}${seePay ? `: ${usd(f.costCents)}` : ""}`} detail="More than 10 hours from first start to last finish adds an hour at minimum wage." />;
       case "extra":
         return <Card key={f.key} hide={() => hide(f.key)} tone="warn" tag="Past the budget" title={`${roleName(f.roleId)}, ${dayDate(f.date)}: ${f.have} of ${f.need}`} action="Review" onClick={() => open(shifts.filter((s) => s.daypartId === f.daypartId && s.roleId === f.roleId).at(-1)!.id)} />;
       case "over":

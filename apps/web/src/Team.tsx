@@ -1,10 +1,10 @@
 import { isMadeUp } from "./madeup.js";
 import { useState } from "react";
-import { formatCents, minimumWageFor, JURISDICTIONS, type Location, type StaffMember, type Weekday } from "@rpm/core";
+import { formatCents, minimumWageFor, JURISDICTIONS, jurisdictionOn, type Location, type StaffMember, type Weekday } from "@rpm/core";
 import { levelOf, whoSetsPay } from "./access.js";
 import { useAccess } from "./Access.js";
 import { newId } from "./App.js";
-import { ALL_ROLES, DAY, ROLES, roleName, type WeekView } from "./model.js";
+import { ALL_ROLES, DAY, ROLES, roleName, type WeekView , localToday } from "./model.js";
 import { Avatar, type PersonFile } from "./Person.js";
 import { MessagePanel, type MessageTo } from "./Message.js";
 import { SIDES, SIDE_NAMES, focusName, holdsIn, inFocus, sideOfPerson, type Focus, type Shown } from "./sides.js";
@@ -134,7 +134,7 @@ export function PersonForm({ draft: d, setDraft, staff, save, house }: { house: 
   /** They may edit this person, but not what they are paid. */
   const locked = !access.canSetPay(level);
   const max = Number(d.max);
-  const floor = minimumWageFor(JURISDICTIONS[house.jurisdiction], house.minimumWageCents);
+  const floor = minimumWageFor(jurisdictionOn(house.jurisdiction, localToday()), house.minimumWageCents);
   const problems = [
     !d.name.trim() && "Add a name.",
     !roleIds.length && "Pick a position.",

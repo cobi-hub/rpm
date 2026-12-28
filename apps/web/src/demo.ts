@@ -20,6 +20,15 @@ export interface Demo {
   meals?: boolean;
   points?: Record<string, number>;
 }
+/** New York: a mandatory party charge is the staff's wages, not a tip. California stays as it was until counsel answers. */
+export const chargeIsWages = (house: Location) => house.jurisdiction.startsWith("US-NY");
+/** New York positions that may be made to share a pool. Anything else needs an answer from counsel first. */
+const NY_POOL = new Set(["captain", "bartender", "runner", "host", "busser", "barback", "server"]);
+export const askCounsel = (roleId: string, house: Location) => chargeIsWages(house) && !NY_POOL.has(roleId);
+/** Made up: this person was given manager access and is still in the pool. */
+const HAS_MANAGER_ACCESS = "demo-dev";
+/** What can't be checked without real punches, so nobody reads silence as a pass. */
+export const notChecked = (house: Location) => (chargeIsWages(house) ? ["Side work over 2 hours or 20% of a shift", "Tips too low to reach minimum wage", "Meal breaks", "People sent home early"] : ["Meal and rest breaks", "People sent home early"]);
 export type Act = (id: string, value: string | null, label: string) => void;
 
 export const DEMO_ROLES: readonly (Role & { tipPoints: number })[] = [
@@ -105,11 +114,18 @@ export interface DemoWeek {
   punches: Punch[];
   issues: Issue[];
   open: Issue[];
-  nights: { date: LocalDate; cardCents: number; cashCents: number; shares: TipShare[]; /** More than one only when the house keeps separate pools. */ pools: Pool[]; open: number }[];
-  people: { id: string; scheduled: number; worked: number; overtime: number; wagesCents: number; tipsCents: number; open: number }[];
+  nights: { date: LocalDate; cardCents: number; cashCents: number; shares: TipShare[]; /** A party's service charge, paid as wages and not part of the tips. */ chargeCents: number; /** More than one only when the house keeps separate pools. */ pools: Pool[]; open: number }[];
+  people: { id: string; scheduled: number; worked: number; /** Overtime and double time together. */ overtime: number; double: number; /** Hourly pay before any extra. */ hourlyCents: number; overtimeCents: number; /** Spread of hours in New York, split shifts in California. */ extraCents: number; extraDays: number; chargeCents: number; /** All of the above. */ wagesCents: number; tipsCents: number; open: number }[];
   scheduledMinutes: number;
   workedMinutes: number;
   overtimeMinutes: number;
+  doubleMinutes: number;
+  overtimeCents: number;
+  extraDays: number;
+  extraCents: number;
+  extraName: "Spread of hours" | "Split shifts";
+  /** Taken out of the pool because managers can't share in it. */
+  outOfPool: ReadonlySet<string>;
   laborCents: number;
 }
 /** A starting figure only. Cobi hasn't said how tipping out works without a pool. */
@@ -178,7 +194,16 @@ export function demoWeek(week: LocalDate, house: Location, demo: Demo): DemoWeek
     return p;
   });
   const asShifts = list.map((p) => ({ id: p.id, locationId: house.id, roleId: p.roleId, employeeId: p.personId, start: p.start, end: p.end ?? p.to }));
-  const run = (shifts: typeof asShifts) => evaluateSchedule({ location: house, weekStart: week, shifts, roles: DEMO_ROLES, employees: DEMO_PEOPLE });
+  const wages = chargeIsWages(house);
+  const charge: Record<string, number> = {};
+  if (wages) {
+    // By the hours each of them worked the party, with the last cent to the last person.
+    const on = PARTY.staff.map((id) => ({ id, minutes: list.filter((p) => p.personId === id && p.date === thu).reduce((n, p) => n + between(p.start, p.end ?? p.to), 0) }));
+    const all = on.reduce((n, p) => n + p.minutes, 0);
+    let left = PARTY.cents;
+    on.forEach((p, i) => { charge[p.id] = i === on.length - 1 ? left : Math.floor((PARTY.cents * p.minutes) / all); left -= charge[p.id]!; });
+  }
+  const run = (shifts: typeof asShifts) => evaluateSchedule({ location: house, weekStart: week, shifts, roles: DEMO_ROLES, employees: DEMO_PEOPLE, otherWagesCents: charge });
   const actual = run(asShifts);
   const planned = run(list.map((p) => ({ id: p.id, locationId: house.id, roleId: p.roleId, employeeId: p.personId, start: p.from, end: p.to })));
 
@@ -191,27 +216,31 @@ export function demoWeek(week: LocalDate, house: Location, demo: Demo): DemoWeek
     { id: key("kai"), date: thu, personId: "demo-kai", title: "Clocked in 38 minutes early", ask: "Was Kai working before 4:00 pm?", seen: "Scheduled for 4:00 pm. Nothing on the register before 4:02 pm. If Kai was working, pay for the time.", options: [{ value: "worked", label: "Yes, pay from 3:22 pm" }, { value: "scheduled", label: "No, pay from 4:00 pm" }] },
     { id: key("cash"), date: addDays(week, 4), personId: null, title: "Cash tips not declared", ask: "Is $131.40 the right count for Friday?", seen: demo.direct ? "Cam V. clocked out Friday without declaring cash. The closing manager counted $131.40 for the whole house." : "Cam V. and Rui C. clocked out Friday without declaring cash. The closing manager counted $131.40 for the whole pool.", options: [{ value: "accept", label: "Yes, use the count" }] },
   ];
+  if (!demo.direct) issues.unshift({ id: key("manager"), date: week, personId: HAS_MANAGER_ACCESS, title: "Manager in the tip pool", ask: "Is Dev a manager?", seen: "Dev has manager access and gets a share of the pool. Managers can't share in it, even if they also work the floor.", options: [{ value: "out", label: "Yes, take Dev out of the pool" }, { value: "access", label: "No, take away the manager access" }] });
+  const outOfPool = new Set(!demo.direct && chosen("manager") === "out" ? [HAS_MANAGER_ACCESS] : []);
   for (const f of actual.flags) {
-    if (f.kind === "OVERTIME") issues.push({ id: key(`ot-${f.employeeId}`), date: addDays(week, 6), personId: f.employeeId, title: `${hrs(f.overtimeMinutes + f.doubleTimeMinutes)} hours of overtime`, seen: "It was worked, so it has to be paid. Approving says you've seen it.", options: [{ value: "ok", label: `Approve $${(f.premiumCents / 100).toFixed(2)} extra` }] });
+    if (f.kind === "OVERTIME") issues.push({ id: key(`ot-${f.employeeId}`), date: addDays(week, 6), personId: f.employeeId, title: `${hrs(f.overtimeMinutes + f.doubleTimeMinutes)} hours of overtime`, seen: "It was worked, so it has to be paid. Approving only says you've seen it.", options: [{ value: "ok", label: `Approve $${(f.premiumCents / 100).toFixed(2)} extra` }] });
     if ((f.kind === "SPREAD_OF_HOURS" || f.kind === "SPLIT_SHIFT") && f.premiumCents > 0) {
       const day = list.filter((p) => p.personId === f.employeeId && p.date === f.date);
-      issues.push({ id: key(`${f.kind}-${f.employeeId}-${f.date}`), date: f.date, personId: f.employeeId, title: f.kind === "SPLIT_SHIFT" ? "Split shift" : "Long day", seen: `On from ${clock(day[0]!.start.slice(11, 16))} to ${clock(day.at(-1)!.to.slice(11, 16))} with a break in between. The state adds extra pay for that.`, options: [{ value: "ok", label: `Confirm $${(f.premiumCents / 100).toFixed(2)}` }] });
+      issues.push({ id: key(`${f.kind}-${f.employeeId}-${f.date}`), date: f.date, personId: f.employeeId, title: f.kind === "SPLIT_SHIFT" ? "Split shift" : "Spread of hours", seen: `On from ${clock(day[0]!.start.slice(11, 16))} to ${clock((day.at(-1)!.end ?? day.at(-1)!.to).slice(11, 16))}${day.length > 1 ? " with a break in between" : ""}. ${f.kind === "SPLIT_SHIFT" ? "The state adds pay for that" : "More than 10 hours from start to finish adds an hour at minimum wage"}, and it's owed either way.`, options: [{ value: "ok", label: `Approve $${(f.premiumCents / 100).toFixed(2)} extra` }] });
     }
   }
   const open = issues.filter((i) => !demo.done?.[i.id]);
   const roles = DEMO_ROLES.map((r) => ({ ...r, tipPoints: demo.points?.[r.id] ?? r.tipPoints }));
-  const nights = TIPS.map(([card, cash], n) => {
+  const nights = TIPS.map(([rung, cash], n) => {
+    const chargeCents = wages && n === PARTY.day ? PARTY.cents : 0;
+    const card = rung - chargeCents;
     const date = addDays(week, n);
     const minutes = new Map<string, number>();
-    for (const p of list) if (p.date === date && !(p.id === "ana2" && !demo.direct && !chosen("ana"))) minutes.set(p.personId, (minutes.get(p.personId) ?? 0) + between(p.start, p.end ?? p.to));
-    if (demo.direct) return { date, cardCents: card, cashCents: cash, shares: ownTips(date, card, cash, minutes, n === 2 && !chosen("ana"), demo.tipOut ? demo.tipOutPct ?? TIP_OUT_PCT : 0), pools: [], open: open.filter((i) => i.date === date).length };
+    for (const p of list) if (p.date === date && !outOfPool.has(p.personId) && !(p.id === "ana2" && !demo.direct && !chosen("ana"))) minutes.set(p.personId, (minutes.get(p.personId) ?? 0) + between(p.start, p.end ?? p.to));
+    if (demo.direct) return { date, chargeCents, cardCents: card, cashCents: cash, shares: ownTips(date, card, cash, minutes, n === 2 && !chosen("ana"), demo.tipOut ? demo.tipOutPct ?? TIP_OUT_PCT : 0), pools: [], open: open.filter((i) => i.date === date).length };
     const split = (name: string, ccTipsCents: number, cashTipsCents: number, who: ReadonlyMap<string, number>) => ({ name, cents: ccTipsCents + cashTipsCents, people: who.size, ...allocateTipPool({
       poolId: `${date}-${name}`, ccTipsCents, cashTipsCents, method: demo.method ?? "points_x_hours", roles,
       participants: [...who].map(([employeeId, m]) => ({ employeeId, roleId: demoPerson(employeeId).roles[0]!.roleId, minutes: m })),
     }) });
     const pools: ReturnType<typeof split>[] = [];
     let [cardLeft, cashLeft] = [card, cash];
-    if (demo.events && n === PARTY.day) {
+    if (demo.events && !wages && n === PARTY.day) {
       const party = new Map(PARTY.staff.map((id) => [id, minutes.get(id)!]));
       for (const id of PARTY.staff) minutes.delete(id);
       pools.push(split("Private party", PARTY.cents, 0, party));
@@ -230,24 +259,29 @@ export function demoWeek(week: LocalDate, house: Location, demo: Demo): DemoWeek
       cashLeft -= LUNCH.cash;
     }
     pools.unshift(split("Dinner", cardLeft, cashLeft, minutes));
-    return { date, cardCents: card, cashCents: cash, shares: merged(pools.flatMap((p) => p.shares)), pools: pools.length > 1 ? pools.map(({ name, cents, people }) => ({ name, cents, people })) : [], open: open.filter((i) => i.date === date).length };
+    return { date, chargeCents, cardCents: card, cashCents: cash, shares: merged(pools.flatMap((p) => p.shares)), pools: pools.length > 1 ? pools.map(({ name, cents, people }) => ({ name, cents, people })) : [], open: open.filter((i) => i.date === date).length };
   });
   const people = DEMO_PEOPLE.map((p) => {
     const w = actual.byEmployee.find((x) => x.employeeId === p.id)!;
+    const extraCents = actual.extraPayCents[p.id] ?? 0;
     return {
-      id: p.id, scheduled: planned.byEmployee.find((x) => x.employeeId === p.id)!.workedMinutes, worked: w.workedMinutes, overtime: w.overtimeMinutes + w.doubleTimeMinutes, wagesCents: w.totalCents,
+      id: p.id, scheduled: planned.byEmployee.find((x) => x.employeeId === p.id)!.workedMinutes, worked: w.workedMinutes, overtime: w.overtimeMinutes + w.doubleTimeMinutes, double: w.doubleTimeMinutes,
+      hourlyCents: w.straightTimeCents, overtimeCents: w.totalCents - w.straightTimeCents - w.otherWagesCents, extraCents, chargeCents: w.otherWagesCents, wagesCents: w.totalCents + extraCents,
+      extraDays: actual.flags.filter((f) => (f.kind === "SPREAD_OF_HOURS" || f.kind === "SPLIT_SHIFT") && f.employeeId === p.id && f.premiumCents > 0).length,
       tipsCents: nights.reduce((n, d) => n + (d.shares.find((s) => s.employeeId === p.id)?.totalCents ?? 0), 0), open: open.filter((i) => i.personId === p.id).length,
     };
   });
   const sum = (f: (p: (typeof people)[number]) => number) => people.reduce((n, p) => n + f(p), 0);
-  return { week, punches: list, issues, open, nights, people, scheduledMinutes: sum((p) => p.scheduled), workedMinutes: sum((p) => p.worked), overtimeMinutes: sum((p) => p.overtime), laborCents: actual.scheduledCents };
+  return { week, punches: list, issues, open, nights, people, scheduledMinutes: sum((p) => p.scheduled), workedMinutes: sum((p) => p.worked), overtimeMinutes: sum((p) => p.overtime), doubleMinutes: sum((p) => p.double), overtimeCents: sum((p) => p.overtimeCents), extraDays: sum((p) => p.extraDays), extraCents: sum((p) => p.extraCents), extraName: wages ? "Spread of hours" : "Split shifts", outOfPool, laborCents: actual.scheduledCents };
 }
 
 export const cents = (n: number) => `$${(n / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-/** Tab-separated, so it pastes into a spreadsheet. */
+/** Tab-separated, so it pastes into a spreadsheet. Each kind of pay has its own column, because payroll taxes and reports them apart. */
 export function payrollText(d: DemoWeek): string {
-  return [`Sample payroll, week of ${dayDate(d.week)}. Made-up people and numbers.`, ["Name", "Hours", "Overtime", "Wages", "Tips", "Total"].join("\t"),
-    ...d.people.map((p) => [demoPerson(p.id).name, hrs(p.worked), hrs(p.overtime), (p.wagesCents / 100).toFixed(2), (p.tipsCents / 100).toFixed(2), ((p.wagesCents + p.tipsCents) / 100).toFixed(2)].join("\t"))].join("\n");
+  const money = (n: number) => (n / 100).toFixed(2);
+  const party = d.people.some((p) => p.chargeCents);
+  return [`Sample payroll, week of ${dayDate(d.week)}. Made-up people and numbers.`, ["Name", "Hours", "Overtime hours", "Hourly pay", "Overtime extra", d.extraName, ...(party ? ["Party service charge"] : []), "Tips", "Total"].join("\t"),
+    ...d.people.map((p) => [demoPerson(p.id).name, hrs(p.worked), hrs(p.overtime), money(p.hourlyCents), money(p.overtimeCents), money(p.extraCents), ...(party ? [money(p.chargeCents)] : []), money(p.tipsCents), money(p.wagesCents + p.tipsCents)].join("\t"))].join("\n");
 }
 
 /** The week by position, and what 40 hours in it makes in tips: the position's whole share of the pools over its hours, times 40 (Cobi's rule). */

@@ -702,3 +702,4 @@ select.drop { appearance: none; -webkit-appearance: none; padding-right: 34px; b
 .rail-rest small { display: block; padding: 12px 11px 2px; white-space: nowrap; } .rail-rest a, .rail-rest button { min-height: 34px; font-size: 15px; } .rail-rest button { margin-top: 10px; } .rail-rest a .attn { margin-left: auto; }
 @media (prefers-reduced-motion: reduce) { .rail, .rail * { transition: none !important; } }
 .rail-more .attn.dot { top: -4px; right: -5px; }
+.due .stepper { flex: none; } .due b > small.warn { display: block; font-weight: 400; }
