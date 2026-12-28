@@ -17,6 +17,7 @@ const PATHS = {
   note: "M6 3.5h8.5L19 8v12.5H6zM14 3.5V8.5h5M9 13h7M9 16.5h5",
   sound: "M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11",
   quiet: "M4 9.5h3.5L12 5.5v13l-4.5-4H4zM16 9.5l5 5M21 9.5l-5 5",
+  idea: "M9 17.5h6M10 20.5h4M8.6 14.5a6 6 0 1 1 6.8 0c-.4.4-.6.9-.6 1.5H9.2c0-.6-.2-1.1-.6-1.5z",
   file: "M12 16V5M7.5 9.5L12 5l4.5 4.5M4.5 15v4.5h15V15",
 } as const;
 export type IconName = keyof typeof PATHS;

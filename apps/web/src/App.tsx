@@ -19,6 +19,8 @@ import { BLANK_PERSON, PersonForm, Team, draftOf, type PersonDraft } from "./Tea
 import { Person, PersonCard, withPayHistory, type PersonFile } from "./Person.js";
 import { PositionsForm, toRows, type PositionRow } from "./Positions.js";
 import { BLANK_BUDGET, DEFAULT_POSITIONS, averageRates, fitTemplate, openShifts, setPositions, type Position } from "./positions.js";
+import { withSample } from "./pos.js";
+import { Practices } from "./Practices.js";
 import { NO_SALES, project, type Sales } from "./sales.js";
 import { Opening } from "./Opening.js";
 import { Icon, Panel } from "./ui.js";
@@ -72,6 +74,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
   const [card, setCard] = useState<string | null>(null);
   const [startingOver, setStartingOver] = useState(false);
   const [talking, setTalking] = useState(false);
+  const [ideas, setIdeas] = useState(false);
   const [ui, setUi] = useState<UiState>({ weekStart: nextMonday(localToday()), by: "position", day: 0, planId: "current", draft: null, writeup: null, company: null, positions: null, stage: null, ...saved });
   const [selection, setSelection] = useState<Selection | null>(null);
   const [undo, setUndo] = useState<{ label: string; changes: Change[] }[]>([]);
@@ -86,6 +89,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
       setTab(screenFromHash());
       setPersonId(personFromHash());
       setCard(null);
+      setIdeas(false);
       setSelection(null);
       setUi((u) => (u.draft ? { ...u, draft: null } : u));
       scrollTo(0, 0);
@@ -110,7 +114,8 @@ export function App({ saved }: { saved: Partial<UiState> }) {
   const planDoc = (id: PlanId) => data.docs["plans"]?.[`${HOUSE_ID}_${id}`] as unknown as LaborTemplate | undefined;
   const hasSecond = !!planDoc("new");
   const plan = useCallback((id: PlanId): LaborTemplate => fitTemplate(planDoc(id) ?? planDoc("current") ?? BLANK_BUDGET, averageRates(staff)), [data.docs, positions, staff]);
-  const sales = (data.docs["company"]?.["sales"] as unknown as Sales | undefined) ?? NO_SALES;
+  const savedSales = (data.docs["company"]?.["sales"] as unknown as Sales | undefined) ?? NO_SALES;
+  const { sales, sample: sampleSales } = useMemo(() => withSample(savedSales), [savedSales]);
   const weekOf = useCallback((start: LocalDate): Week => (data.docs["weeks"]?.[`${HOUSE_ID}_${start}`] as unknown as Week) ?? EMPTY_WEEK, [data.docs]);
   const setup = data.docs["setup"]?.["main"] as unknown as Setup | undefined;
   const company = data.docs["company"]?.["main"] as unknown as Company | undefined;
@@ -240,7 +245,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
       `Restaurant: ${setup.restaurant}. Setup ${stage ? "in progress: adding the team" : "finished"}.${company?.payEvery ? ` Staff are paid every ${company.payEvery}.`.replace("every twice", "twice") : ""} Current screen: ${tab}.`,
       `Team (${people.length}): ${people.map((p) => `${p.name} (${p.roles.map((r) => roleName(r.roleId)).join(", ")}${view.minutes.has(p.id) ? `, ${hrs(view.minutes.get(p.id)!.worked)}h this week` : ""})`).join("; ") || "nobody yet"}`,
       `Week being viewed starts ${view.ctx.weekStart}, status ${week.status}, ${view.noBudget ? "with no staffing budget yet" : hasSecond ? `using the ${PLAN_NAMES[week.planId]}` : "with one staffing budget"}. ${week.shifts.length} of ${view.slots} shifts filled. Budget ${usd(view.budgetCents)}, projected ${usd(view.projectedCents)}.`,
-      `Sales: last entered ${Object.entries(sales.weeks).sort().slice(-4).map(([w, c]) => `week of ${w} ${usd(c)}`).join(", ") || "none"}. Projected for the week being viewed: ${(() => { const p = project(sales, ui.weekStart); return p ? `${usd(p.cents)}, from ${p.base.from}` : "unknown"; })()}.`,
+      `Sales${sampleSales.size ? " (sample figures, the register isn't connected yet; say so if you quote them)" : ""}: last weeks ${Object.entries(sales.weeks).sort().slice(-4).map(([w, c]) => `week of ${w} ${usd(c)}`).join(", ") || "none"}. Projected for the week being viewed: ${(() => { const p = project(sales, ui.weekStart); return p ? `${usd(p.cents)}, from ${p.base.from}` : "unknown"; })()}.`,
       `Openers and closers this week: ${week.shifts.filter((s) => s.part).map((s) => `${people.find((p) => p.id === s.employeeId)?.name ?? "someone who left"} ${s.part === "open" ? "opens" : "closes"} ${dayDate(s.start.slice(0, 10) as LocalDate)}`).join(", ") || "none marked"}.`,
       `Overtime: ${[...view.overtimeIds].map((id) => `${people.find((p) => p.id === id)?.name} ${hrs(view.minutes.get(id)!.overtime)}h`).join(", ") || "none"}.`,
       `Open shifts: ${Object.entries(view.open.reduce<Record<string, number>>((m, o) => { const k = `${roleName(o.roleId)} on ${dayDate(o.start.slice(0, 10) as LocalDate)}`; m[k] = (m[k] ?? 0) + 1; return m; }, {})).map(([k, n]) => `${n} ${k}`).join(", ") || "none"}.`,
@@ -292,6 +297,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
           </nav>}
           <div className="tools">
             <span className="saved" aria-live="polite">{data.saveState === "saving" ? "Saving…" : data.kind === "browser" ? "Saved on this device" : "Saved"}</span>
+            {!stage && <button className="ghost" onClick={() => setIdeas(true)} aria-label="Best practices"><Icon name="idea" /><span className="wide">Best practices</span></button>}
             {(stage || tab !== "home") && (
               <button className="ghost" onClick={() => { setTalking(true); if (it.voice.canListen) it.voice.listen(); }} aria-label="Ask for what you need"><Icon name="mic" /><span className="wide">Ask</span></button>
             )}
@@ -380,7 +386,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
       ) : tab === "budget" ? (
         <Budget
           planId={ui.planId} setPlanId={(planId) => patch({ planId })} plan={plan} hasSecond={hasSecond} weekStart={ui.weekStart} staff={staff} openCard={setCard}
-          sales={sales} saveSales={(s, label) => commit(label, [{ path: "company/sales", data: s }])}
+          sales={sales} saved={savedSales} sample={sampleSales} saveSales={(s, label) => commit(label, [{ path: "company/sales", data: s }])}
           save={(id, t, label) => commit(label, [{ path: planPath(id), data: t }])}
           remove={(id) => commit(`${PLAN_NAMES[id]} removed`, [{ path: planPath(id), data: null }])}
         />
@@ -403,6 +409,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
         <div className="over"><PersonForm draft={ui.draft} setDraft={(draft) => patch({ draft })} staff={staff} house={house} save={(p, isNew) => { savePerson(p, isNew); if (!p.active) go("team"); }} /></div>
       )}
       {cardPerson && !stage && <PersonCard p={cardPerson} view={view} onClose={() => setCard(null)} />}
+      {ideas && !stage && <Practices screen={tab} view={view} go={() => go("schedule")} onClose={() => setIdeas(false)} />}
       {startingOver && (
         <div className="over"><Panel title="Start over from scratch?" onClose={() => setStartingOver(false)} foot={<><button className="secondary" onClick={() => setStartingOver(false)}>Keep everything</button><button className="danger" onClick={startOver}>Clear it all</button></>}>
           <p>This clears the restaurant's details, logo, positions, team, schedules, budget, sales and write-ups, then takes you back to the welcome screen.</p>

@@ -36,7 +36,7 @@
 - The file follows the wireframes. Hours worked, tips, pay statements and on-time record are left out until there is a time clock and payroll. Documents are tracked, not stored.
 - The budget is "Create a budget" and starts blank. The ALBA LA workbook numbers are one click away.
 - "Start over" on home clears everything, after a confirmation, and can be undone.
-- Sales are typed in until Toast is connected. Projection (`sales.ts`): the same week last year if entered, else the ALBA LA 2025 actuals, else the 2026 plan; times the recent trend; times the manager's own percentage for market factors. Holidays are flagged, not priced in. Both projection workbooks hold Cucina Alba LA's 2025 actuals, so Alba NY has a plan only.
+- Sales are never typed in. They come from Toast or whichever register the restaurant picks. Until one is connected, `pos.ts` fills recent weeks with sample figures, marked as samples. Toast: read-only "standard API access" credentials come from Toast Web and need Restaurant Management Suite Essentials or higher (doc.toasttab.com). Projection (`sales.ts`): the same week last year if entered, else the ALBA LA 2025 actuals, else the 2026 plan; times the recent trend; times the manager's own percentage for market factors. Holidays are flagged, not priced in. Both projection workbooks hold Cucina Alba LA's 2025 actuals, so Alba NY has a plan only.
 - The file does not show which days someone can work: it took too much room and changes often. It stays on the quick card, the Team list and Edit.
 - "Equipment" is "Loaned company property", grouped as Computers, Uniform, Keys and Equipment.
 - Everyone has a drawn stand-in (`faces.png`, made from the Notionists set by Zoish, CC0) until a real photo is added.
@@ -52,3 +52,8 @@
 - The manager signs, then the employee. If the employee won't sign, a witness is recorded. Editing clears the signatures. Backup can still be added after signing, marked with when.
 - Backup is photos, PDFs, MP4 videos and links. Files are stored with the app, not in the database.
 - Cameras are a dummy until there is an API or partner. The camera layout and stills in `cameras.ts` and `CameraStill.tsx` are made up and always marked as samples. The likely cameras come from the person's shift that day, or their usual position.
+
+## Best practices (Cobi, Dec 27 voice call)
+
+- A "Best practices" button at the top right opens a panel on the right, or a sheet on iPhone. Ideas for the current screen come first. Add more in `practices.ts`.
+- With overtime in the week being viewed, the panel says what is causing it for each person and what to try.

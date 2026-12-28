@@ -24,6 +24,8 @@ export const HISTORY: Record<HistoryId, History> = {
 export interface Sales {
   /** Monday to what was sold that week, in cents. */
   weeks: Record<LocalDate, number>;
+  /** Which register the sales come from. */
+  pos?: string;
   history?: HistoryId;
   /** What the manager expects the market to do that week, as a percent. */
   adjust?: Record<LocalDate, number>;
@@ -73,7 +75,7 @@ export function project(s: Sales, week: LocalDate): Projection | null {
   const adjust = s.adjust?.[week] ?? 0;
   const known = timeOfYear(s, week);
   const ratios = known ? before.flatMap((w) => { const a = timeOfYear(s, w); return a ? [s.weeks[w]! / a.cents] : []; }) : [];
-  const base = known ?? (before.length ? { cents: before.reduce((n, w) => n + s.weeks[w]!, 0) / before.length, from: before.length > 1 ? `average of your last ${before.length} weeks` : "last week entered" } : null);
+  const base = known ?? (before.length ? { cents: before.reduce((n, w) => n + s.weeks[w]!, 0) / before.length, from: before.length > 1 ? `average of your last ${before.length} weeks` : "last week" } : null);
   if (!base) return null;
   const trend = ratios.length ? Math.min(1.4, Math.max(0.6, ratios.reduce((a, b) => a + b, 0) / ratios.length)) : 1;
   return { cents: Math.round((base.cents * trend * (1 + adjust / 100)) / 10_000) * 10_000, base, trend, trendWeeks: ratios.length, adjust };

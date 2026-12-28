@@ -4,6 +4,7 @@ import { DAY, PLAN_NAMES, WORKBOOK, clock, dayDate, mondayOf, localToday, roleNa
 import { Avatar, type PersonFile } from "./Person.js";
 import { BLANK_BUDGET, fitTemplate, hasLunch, isBlank, openShifts, withLunch, withoutLunch } from "./positions.js";
 import { looksOff } from "./odd.js";
+import { POS, lastFullWeek } from "./pos.js";
 import { HISTORY, holidaysIn, project, timeOfYear, type HistoryId, type Sales } from "./sales.js";
 import { money, rateOf } from "./Team.js";
 import { Icon, Panel, Segmented } from "./ui.js";
@@ -36,9 +37,9 @@ function NumberBox({ value, max, decimals = false, hint, label, tone = "", askin
 
 const TIMES = Array.from({ length: 36 }, (_, i) => `${String(6 + Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`).filter((t) => t < "24");
 
-export function Budget({ planId, setPlanId, plan, hasSecond, weekStart, staff, openCard, sales, saveSales, save, remove }: {
+export function Budget({ planId, setPlanId, plan, hasSecond, weekStart, staff, openCard, sales, saved, sample, saveSales, save, remove }: {
   planId: PlanId; setPlanId: (id: PlanId) => void; plan: (id: PlanId) => LaborTemplate; hasSecond: boolean; weekStart: LocalDate;
-  staff: StaffMember[]; openCard: (id: string) => void; sales: Sales; saveSales: (s: Sales, label: string) => void;
+  staff: StaffMember[]; openCard: (id: string) => void; sales: Sales; saved: Sales; sample: ReadonlySet<LocalDate>; saveSales: (s: Sales, label: string) => void;
   save: (id: PlanId, t: LaborTemplate, label: string) => void; remove: (id: PlanId) => void;
 }) {
   const [who, setWho] = useState<string | null>(null);
@@ -90,7 +91,7 @@ export function Budget({ planId, setPlanId, plan, hasSecond, weekStart, staff, o
         </div>
       </section>
       <main className="wrap">
-        <SalesPanel sales={sales} save={saveSales} weekStart={weekStart} budgetCents={cost.hourlyCents} />
+        <SalesPanel sales={sales} saved={saved} sample={sample} save={saveSales} weekStart={weekStart} budgetCents={cost.hourlyCents} />
         <div className="section-head"><h2>People each day</h2><b className="sum">{usd(cost.hourlyCents)}<small> a week{other ? diff === 0 ? `, same as the ${otherName}` : `, ${usd(Math.abs(diff))} ${diff > 0 ? "more" : "less"} than the ${otherName}` : ""}</small></b></div>
         <div className="card scroll">
           <table className="budget">
@@ -144,20 +145,14 @@ export function Budget({ planId, setPlanId, plan, hasSecond, weekStart, staff, o
 const AHEAD = 6;
 
 /** What came in, what's likely next, and what this budget would be as a share of it. */
-function SalesPanel({ sales, save, weekStart, budgetCents }: { sales: Sales; save: (s: Sales, label: string) => void; weekStart: LocalDate; budgetCents: number }) {
+function SalesPanel({ sales, saved, sample, save, weekStart, budgetCents }: { sales: Sales; saved: Sales; sample: ReadonlySet<LocalDate>; save: (s: Sales, label: string) => void; weekStart: LocalDate; budgetCents: number }) {
   const [more, setMore] = useState(false);
-  const today = localToday();
-  // On Sunday the week is all but done. Any other day, the last full week is the one before.
-  const done = today === addDays(mondayOf(today), 6) ? mondayOf(today) : addDays(mondayOf(today), -7);
+  const done = lastFullWeek();
   const next = project(sales, weekStart);
   const share = (cents: number) => (budgetCents && cents ? `${((budgetCents / cents) * 100).toFixed(1)}%` : "–");
-  const enter = (week: LocalDate, dollars: number) => {
-    const { [week]: _old, ...rest } = sales.weeks;
-    save({ ...sales, weeks: dollars ? { ...rest, [week]: Math.round(dollars * 100) } : rest }, `Sales for the week of ${shortDate(week)} saved`);
-  };
   const expect = (week: LocalDate, pct: number) => {
-    const { [week]: _old, ...rest } = sales.adjust ?? {};
-    save({ ...sales, adjust: pct ? { ...rest, [week]: pct } : rest }, `Week of ${shortDate(week)}: ${pct ? `${pct > 0 ? "+" : "−"}${Math.abs(pct)}%` : "no adjustment"}`);
+    const { [week]: _old, ...rest } = saved.adjust ?? {};
+    save({ ...saved, adjust: pct ? { ...rest, [week]: pct } : rest }, `Week of ${shortDate(week)}: ${pct ? `${pct > 0 ? "+" : "−"}${Math.abs(pct)}%` : "no adjustment"}`);
   };
   const before = timeOfYear(sales, done);
   const actual = sales.weeks[done];
@@ -165,13 +160,17 @@ function SalesPanel({ sales, save, weekStart, budgetCents }: { sales: Sales; sav
   const pct = next && Math.round((next.trend - 1) * 100);
   return (
     <section className="sales">
+      <div className="feed">
+        <label>Sales come in from<select aria-label="Your register" value={saved.pos ?? POS[0]} onChange={(e) => save({ ...saved, pos: e.target.value }, `Sales will come from ${e.target.value}`)}>{POS.map((p) => <option key={p}>{p}</option>)}</select></label>
+        {sample.size > 0 && <span className="badge">Sample numbers until {saved.pos ?? POS[0]} is connected</span>}
+      </div>
       <div className="figures">
-        <div><span>Sales, week of {shortDate(done)}</span><label className="dollars">$<NumberBox value={actual ? Math.round(actual / 100) : null} max={5_000_000} hint="Enter" label={`Sales for the week of ${shortDate(done)}`} onSave={(n) => enter(done, n)} /></label><small>{versus !== null && before ? `${versus === 0 ? "Even" : `${Math.abs(versus)}% ${versus > 0 ? "up" : "down"}`} on ${before.from}` : before ? `${usd(before.cents)} was ${before.from}` : "What you took in"}</small></div>
-        <div><span>Projected, week of {shortDate(weekStart)}</span><b>{next ? usd(next.cents) : "–"}</b><small>{next ? `From ${next.base.from}${next.trendWeeks && pct ? `, running ${Math.abs(pct)}% ${pct > 0 ? "ahead" : "behind"}` : ""}` : "Enter last week's sales to see this"}</small></div>
+        <div><span>Sales, week of {shortDate(done)}</span><b>{actual ? usd(actual) : "–"}</b><small>{versus !== null && before ? `${versus === 0 ? "Even" : `${Math.abs(versus)}% ${versus > 0 ? "up" : "down"}`} on ${before.from}` : before ? `${usd(before.cents)} was ${before.from}` : "What you took in"}</small></div>
+        <div><span>Projected, week of {shortDate(weekStart)}</span><b>{next ? usd(next.cents) : "–"}</b><small>{next ? `From ${next.base.from}${next.trendWeeks && pct ? `, running ${Math.abs(pct)}% ${pct > 0 ? "ahead" : "behind"}` : ""}` : "Not enough past sales yet"}</small></div>
         <div><span>Hourly staff cost</span><b>{next ? share(next.cents) : "–"}</b><small>of projected sales</small></div>
       </div>
       {!sales.history && (
-        <div className="quick start"><span>Use past sales from</span>{(Object.keys(HISTORY) as HistoryId[]).map((h) => <button key={h} onClick={() => save({ ...sales, history: h }, `Using ${HISTORY[h].name} past sales`)}>{HISTORY[h].name}</button>)}</div>
+        <div className="quick start"><span>Use past sales from</span>{(Object.keys(HISTORY) as HistoryId[]).map((h) => <button key={h} onClick={() => save({ ...saved, history: h }, `Using ${HISTORY[h].name} past sales`)}>{HISTORY[h].name}</button>)}</div>
       )}
       {next && (
         <>
@@ -195,13 +194,13 @@ function SalesPanel({ sales, save, weekStart, budgetCents }: { sales: Sales; sav
           </table></div>
         </>
       )}
-      <button className="link" aria-expanded={more} onClick={() => setMore(!more)}>{more ? "Hide past weeks" : "Enter past weeks"}</button>
+      <button className="link" aria-expanded={more} onClick={() => setMore(!more)}>{more ? "Hide past weeks" : "See past weeks"}</button>
       {more && (
         <div className="past">{Array.from({ length: 8 }, (_, i) => addDays(done, -7 * i)).map((w) => (
-          <label key={w}>{shortDate(w)}<span className="dollars">$<NumberBox value={sales.weeks[w] ? Math.round(sales.weeks[w]! / 100) : null} max={5_000_000} hint="–" label={`Sales for the week of ${shortDate(w)}, past weeks`} onSave={(n) => enter(w, n)} /></span></label>
+          <div key={w}>{shortDate(w)}<b>{sales.weeks[w] ? usd(sales.weeks[w]!) : "–"}</b>{sample.has(w) && <small>Sample</small>}</div>
         ))}</div>
       )}
-      {sales.history && <p className="note">Past sales: {HISTORY[sales.history].name}, from your 2026 Projected workbook. <button className="link" onClick={() => { const { history: _h, ...rest } = sales; save(rest, "Past sales removed"); }}>Change</button></p>}
+      {sales.history && <p className="note">Past sales: {HISTORY[sales.history].name}, from your 2026 Projected workbook. <button className="link" onClick={() => { const { history: _h, ...rest } = saved; save(rest, "Past sales removed"); }}>Change</button></p>}
     </section>
   );
 }

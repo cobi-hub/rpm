@@ -403,7 +403,7 @@ textarea { font: inherit; font-weight: 400; font-size: 17px; color: inherit; wid
 .quick.start { justify-content: flex-start; margin: 0 0 12px; } .quick.start span { border: 0; padding: 0; color: var(--dim); }
 .ahead { min-width: 620px; } .ahead th, .ahead td { text-align: left; padding: 10px 12px 10px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; } .ahead thead th { border: 0; font-weight: 400; font-size: 14px; color: var(--dim); } .ahead .num { text-align: right; padding-right: 0; }
 .holiday { display: block; font-weight: 400; color: var(--hot); } .ahead select { min-height: 40px; border-color: var(--line); }
-.past { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px 24px; margin: 8px 0 16px; } .past label { font-size: 14px; color: var(--dim); } .past .dollars { font-size: 22px; color: var(--ink); }
+.past { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px 24px; margin: 8px 0 16px; } .past > div { font-size: 14px; color: var(--dim); } .past b { display: block; font-size: 22px; font-weight: 500; color: var(--ink); }
 .section-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px 20px; margin-bottom: 8px; } .sum { font-size: 24px; letter-spacing: -.02em; } .sum small { letter-spacing: 0; font-weight: 400; font-size: 15px; }
 .who-link { display: block; text-align: left; font-weight: 400; font-size: 13px; color: var(--dim); text-decoration: underline; text-underline-offset: 3px; min-height: 26px; }
 .budget .num small { display: block; white-space: nowrap; } .every { background: var(--tint); } .budget .every .box { background: #fff; }
@@ -456,6 +456,12 @@ textarea { font: inherit; font-weight: 400; font-size: 17px; color: inherit; wid
 .camstill { display: block; width: 100%; border-radius: 12px; background: #17181a; } .backup .still { display: flex; align-items: center; gap: 12px; } .backup .still .camstill { width: 96px; flex: none; border-radius: 8px; }
 .cameras { display: grid; gap: 10px; } .stills { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; } .stills button { text-align: left; }
 .stills span { display: flex; justify-content: space-between; padding: 8px 2px 0; font-size: 15px; } .stills span b { text-decoration: underline; text-underline-offset: 3px; }
+
+.feed { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 20px; font-size: 15px; } .feed label { display: flex; align-items: center; gap: 10px; } .feed select { width: auto; min-height: 40px; }
+.badge { padding: 5px 12px; border-radius: 999px; background: #f5f5f7; color: var(--dim); font-size: 14px; }
+.ideas { display: grid; margin-top: 16px; } .ideas > li { border-top: 1px solid var(--line); } .ideas summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 0; cursor: pointer; list-style: none; } .ideas summary::-webkit-details-marker { display: none; }
+.ideas summary::after { content: "+"; font-size: 22px; font-weight: 300; color: var(--dim); } .ideas details[open] summary::after { content: "–"; } .ideas summary b { display: block; } .ideas ol { padding: 0 0 18px 20px; display: grid; gap: 8px; list-style: decimal; }
+.diagnosis h3 { margin-top: 4px; } .finding { padding: 14px 16px; margin: 10px 0; border-radius: 16px; background: #f5f5f7; display: grid; gap: 6px; } .finding b { display: flex; justify-content: space-between; } .finding p { font-size: 15px; } .diagnosis .secondary { width: 100%; margin: 4px 0 8px; }
 
 /* iPhone */
 @media (max-width: 819px) {
