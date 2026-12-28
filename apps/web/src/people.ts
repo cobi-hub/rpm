@@ -1,5 +1,5 @@
 import type { StaffMember } from "@rpm/core";
-import { ROLES, matchRole } from "./positions.js";
+import { matchRole } from "./positions.js";
 
 /** One line of an import, shown for review before anything is saved. */
 export interface ImportRow {
@@ -25,7 +25,7 @@ export function toRow(p: { name: string; job: string; rate: string }, key: numbe
   const name = tidyName(p.name);
   const roleId = matchRole(p.job);
   const known = team.some((t) => t.active && t.name.toLowerCase() === name.toLowerCase());
-  return { key, name, job: p.job.trim(), roleId, rate: money(p.rate) || (roleId ? String(ROLES.find((r) => r.id === roleId)!.defaultRateCents / 100) : ""), include: !!roleId && !known };
+  return { key, name, job: p.job.trim(), roleId, rate: money(p.rate), include: !!roleId && !known };
 }
 
 /** People from a table, or null when we can't tell which column is which. */
@@ -58,7 +58,8 @@ export function toStaff(rows: readonly ImportRow[], newId: () => string): StaffM
     const k = r.name.trim().toLowerCase();
     const p = out.get(k) ?? { id: newId(), name: r.name.trim(), roles: [], availableDays: [0, 1, 2, 3, 4, 5, 6] as const, maxWeeklyHours: 40, active: true };
     if (!p.roles.some((x) => x.roleId === r.roleId)) {
-      const role = { roleId: r.roleId, ...(Number(r.rate) > 0 ? { rateCents: Math.round(Number(r.rate) * 100) } : {}) };
+      // 0 = not in the file. Shown as missing, never guessed.
+      const role = { roleId: r.roleId, rateCents: Number(r.rate) > 0 ? Math.round(Number(r.rate) * 100) : 0 };
       out.set(k, { ...p, roles: [...p.roles, role] });
     }
   }

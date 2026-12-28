@@ -8,6 +8,8 @@ import { clock, dayDate, hrs } from "./model.js";
 export interface Demo {
   /** What was chosen for each sample item, by the item's id. */
   done?: Record<string, string>;
+  /** Some houses don't pool: everyone keeps the tips from their own checks. */
+  direct?: boolean;
   method?: TipMethod;
   points?: Record<string, number>;
 }
@@ -73,7 +75,13 @@ export interface Issue {
   seen: string;
   /** What can be done about it. The first is the suggestion. */
   options: readonly { value: string; label: string }[];
+  /** Set when something is wrong and needs fixing, not only approving: what to ask the manager. */
+  ask?: string;
+  /** The answer can also be a clock-out time, after this moment. */
+  timeAfter?: string;
 }
+/** A typed clock-out as a moment. Early hours belong to the morning after. */
+export const clockOut = (date: LocalDate, hhmm: string) => at(hhmm < "10:00" ? addDays(date, 1) : date, hhmm);
 export interface DemoWeek {
   week: LocalDate;
   punches: Punch[];
@@ -86,6 +94,23 @@ export interface DemoWeek {
   overtimeMinutes: number;
   laborCents: number;
 }
+/** Who takes checks. Everyone else gets nothing when tips aren't pooled. */
+const TAKES_CHECKS = new Set(["captain", "bartender", "somm"]);
+/** No pool: each person's tips are what their own checks brought in. The sizes of the checks are made up. */
+function ownTips(date: LocalDate, card: number, cash: number, minutes: Map<string, number>, anaUnderTheo: boolean): TipShare[] {
+  const who = [...minutes].map(([employeeId, m]) => ({ employeeId, roleId: demoPerson(employeeId).roles[0]!.roleId, minutes: m }));
+  const sales = who.filter((p) => TAKES_CHECKS.has(p.roleId)).map((p, i) => ({ ...p, minutes: p.minutes * (85 + ((i * 17 + Number(date.slice(-2)) * 7) % 31)) }));
+  const { shares } = allocateTipPool({ poolId: date, ccTipsCents: card, cashTipsCents: cash, method: "hours", roles: DEMO_ROLES, participants: sales });
+  const own = who.map((p): TipShare => {
+    const s = shares.find((x) => x.employeeId === p.employeeId);
+    const total = s?.totalCents ?? 0;
+    return { ...p, points: 0, weight: 0, ccCents: s?.ccCents ?? 0, cashCents: s?.cashCents ?? 0, totalCents: total, tipsPerHourCents: Math.round((total * 60) / p.minutes) };
+  });
+  if (!anaUnderTheo) return own;
+  const ana = own.find((s) => s.employeeId === "demo-ana")!;
+  return own.filter((s) => s !== ana).map((s) => (s.employeeId === "demo-theo" ? { ...s, ccCents: s.ccCents + ana.ccCents, cashCents: s.cashCents + ana.cashCents, totalCents: s.totalCents + ana.totalCents } : s));
+}
+
 const between = (a: string, b: string) => toMinutes(b) - toMinutes(a);
 
 export function demoWeek(week: LocalDate, house: Location, demo: Demo): DemoWeek {
@@ -95,7 +120,7 @@ export function demoWeek(week: LocalDate, house: Location, demo: Demo): DemoWeek
   const thu = addDays(week, 3);
   const list = punches(week).map((p) => {
     // Until someone settles it, a missing clock-out counts to the scheduled end.
-    if (p.id === "theo2" && chosen("theo")) return { ...p, end: at(p.date, "23:45") };
+    if (p.id === "theo2" && chosen("theo")) return { ...p, end: clockOut(p.date, hhmm(chosen("theo")!)) };
     if (p.id === "kai3" && chosen("kai") === "scheduled") return { ...p, start: p.from };
     return p;
   });
@@ -105,10 +130,12 @@ export function demoWeek(week: LocalDate, house: Location, demo: Demo): DemoWeek
   const planned = run(list.map((p) => ({ id: p.id, locationId: house.id, roleId: p.roleId, employeeId: p.personId, start: p.from, end: p.to })));
 
   const issues: Issue[] = [
-    { id: key("theo"), date: wed, personId: "demo-theo", title: "No clock-out", seen: "The last check closed at 11:40 pm and the back door camera shows Theo leaving at 11:45 pm.", options: [{ value: "2345", label: "Clock out at 11:45 pm" }] },
-    { id: key("ana"), date: wed, personId: "demo-ana", title: "Worked with no tips", seen: "Ana worked 7.5 hours as Captain and isn't in Wednesday's pool. Adding Ana recalculates everyone's share.", options: [{ value: "add", label: "Add to the pool" }] },
-    { id: key("kai"), date: thu, personId: "demo-kai", title: "Clocked in 38 minutes early", seen: "Scheduled for 4:00 pm. Nothing on the register before 4:02 pm. If Kai was working, pay for the time.", options: [{ value: "worked", label: "Pay from 3:22 pm" }, { value: "scheduled", label: "Kai wasn't working, pay from 4:00 pm" }] },
-    { id: key("cash"), date: addDays(week, 4), personId: null, title: "Cash tips not declared", seen: "Cam V. and Rui C. clocked out Friday without declaring cash. The closing manager counted $131.40 for the whole pool.", options: [{ value: "accept", label: "Accept the count" }] },
+    { id: key("theo"), date: wed, personId: "demo-theo", title: "No clock-out", ask: "When did Theo leave?", timeAfter: at(wed, "16:00"), seen: "The last check closed at 11:40 pm and the back door camera shows Theo leaving at 11:45 pm.", options: [{ value: "2345", label: "Clock out at 11:45 pm" }] },
+    { id: key("ana"), date: wed, personId: "demo-ana", title: "Worked with no tips", ask: "Was Ana working the floor on Wednesday?", ...(demo.direct
+      ? { seen: "Ana worked 7.5 hours as Captain, but Ana's checks were rung under Theo K.", options: [{ value: "add", label: "Yes, move the tips to Ana" }] }
+      : { seen: "Ana worked 7.5 hours as Captain and isn't in Wednesday's pool. Adding Ana recalculates everyone's share.", options: [{ value: "add", label: "Yes, add to the pool" }] }) },
+    { id: key("kai"), date: thu, personId: "demo-kai", title: "Clocked in 38 minutes early", ask: "Was Kai working before 4:00 pm?", seen: "Scheduled for 4:00 pm. Nothing on the register before 4:02 pm. If Kai was working, pay for the time.", options: [{ value: "worked", label: "Yes, pay from 3:22 pm" }, { value: "scheduled", label: "No, pay from 4:00 pm" }] },
+    { id: key("cash"), date: addDays(week, 4), personId: null, title: "Cash tips not declared", ask: "Is $131.40 the right count for Friday?", seen: demo.direct ? "Cam V. clocked out Friday without declaring cash. The closing manager counted $131.40 for the whole house." : "Cam V. and Rui C. clocked out Friday without declaring cash. The closing manager counted $131.40 for the whole pool.", options: [{ value: "accept", label: "Yes, use the count" }] },
   ];
   for (const f of actual.flags) {
     if (f.kind === "OVERTIME") issues.push({ id: key(`ot-${f.employeeId}`), date: addDays(week, 6), personId: f.employeeId, title: `${hrs(f.overtimeMinutes + f.doubleTimeMinutes)} hours of overtime`, seen: "It was worked, so it has to be paid. Approving says you've seen it.", options: [{ value: "ok", label: `Approve $${(f.premiumCents / 100).toFixed(2)} extra` }] });
@@ -122,7 +149,8 @@ export function demoWeek(week: LocalDate, house: Location, demo: Demo): DemoWeek
   const nights = TIPS.map(([card, cash], n) => {
     const date = addDays(week, n);
     const minutes = new Map<string, number>();
-    for (const p of list) if (p.date === date && !(p.id === "ana2" && !chosen("ana"))) minutes.set(p.personId, (minutes.get(p.personId) ?? 0) + between(p.start, p.end ?? p.to));
+    for (const p of list) if (p.date === date && !(p.id === "ana2" && !demo.direct && !chosen("ana"))) minutes.set(p.personId, (minutes.get(p.personId) ?? 0) + between(p.start, p.end ?? p.to));
+    if (demo.direct) return { date, cardCents: card, cashCents: cash, shares: ownTips(date, card, cash, minutes, n === 2 && !chosen("ana")), open: open.filter((i) => i.date === date).length };
     const { shares } = allocateTipPool({
       poolId: date, ccTipsCents: card, cashTipsCents: cash, method: demo.method ?? "points_x_hours", roles,
       participants: [...minutes].map(([employeeId, m]) => ({ employeeId, roleId: demoPerson(employeeId).roles[0]!.roleId, minutes: m })),
@@ -146,6 +174,14 @@ export function payrollText(d: DemoWeek): string {
   return [`Sample payroll, week of ${dayDate(d.week)}. Made-up people and numbers.`, ["Name", "Hours", "Overtime", "Wages", "Tips", "Total"].join("\t"),
     ...d.people.map((p) => [demoPerson(p.id).name, hrs(p.worked), hrs(p.overtime), (p.wagesCents / 100).toFixed(2), (p.tipsCents / 100).toFixed(2), ((p.wagesCents + p.tipsCents) / 100).toFixed(2)].join("\t"))].join("\n");
 }
+
+/** The week by position, and what 40 hours in it makes in tips: the position's whole share of the pools over its hours, times 40 (Cobi's rule). */
+export const byPosition = (d: DemoWeek) => DEMO_ROLES.map((r) => {
+  const held = d.people.filter((p) => demoPerson(p.id).roles[0]!.roleId === r.id && p.worked > 0);
+  const total = (f: (p: (typeof held)[number]) => number) => held.reduce((n, p) => n + f(p), 0);
+  const [minutes, tipsCents] = [total((p) => p.worked), total((p) => p.tipsCents)];
+  return { id: r.id, name: r.name, count: held.length, minutes, wagesCents: total((p) => p.wagesCents), tipsCents, fullTips: minutes ? (tipsCents * 2400) / minutes : 0 };
+});
 
 /** What still has to be settled before one night's tips can be locked. Overtime is settled with the week. */
 export const nightLeft = (d: DemoWeek, date: LocalDate) => d.open.filter((i) => i.date === date && !i.id.includes(":ot-"));

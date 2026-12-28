@@ -5,7 +5,7 @@ import { DAY, PART_NAMES, dayDate, hrs, localToday, roleName, shortDate, span, u
 import faces from "./faces.png";
 import { facePosition } from "./faces.js";
 import { isPhoto, readPhoto } from "./photo.js";
-import { money, rateOf, tippedAs } from "./Team.js";
+import { Pay, money, rateOf, tippedAs } from "./Team.js";
 import { Icon, Panel } from "./ui.js";
 import { stateOf, waiting as unsigned, type Writeup } from "./Writeups.js";
 
@@ -39,7 +39,7 @@ export interface PersonFile extends StaffMember {
 }
 
 const SECTIONS: { kind: RecordKind; title: string; add: string; what: string; ideas: readonly string[]; statuses?: readonly string[]; expires?: boolean; groups?: Readonly<Record<string, readonly string[]>> }[] = [
-  { kind: "attendance", title: "Attendance", add: "Log a day", what: "What happened", ideas: ["Late", "Called out", "Called out, excused", "No-show"] },
+  { kind: "attendance", title: "Attendance", add: "Create action", what: "What happened", ideas: ["Late", "Called out, excused", "Called out, no excuse", "No-show"] },
   { kind: "document", title: "Documents", add: "Add a document", what: "Document", ideas: ["Offer letter", "I-9", "W-4", "Pay notice", "Tip-credit notice", "Handbook", "Direct deposit"], statuses: ["Complete", "Signed", "Missing"] },
   { kind: "certification", title: "Certifications", add: "Add a certification", what: "Certification", ideas: ["Food handler", "Alcohol service", "Food protection manager"], expires: true },
   { kind: "review", title: "Reviews", add: "Add a review", what: "Review", ideas: ["Annual review", "90-day review"], statuses: ["Signed", "Not signed yet"] },
@@ -79,6 +79,7 @@ export function needs(p: PersonFile, scheduled: number, weekBuilt: boolean, writ
     if (r.kind === "document" && r.status === "Missing") out.push(`${r.what} is missing.`);
   }
   if (p.wants && weekBuilt && scheduled < p.wants * 60) out.push(`Asked for ${p.wants} hours and has ${hrs(scheduled)} this week.`);
+  if (p.roles.some((r) => !rateOf(r))) out.push("Their pay isn't on file.");
   const waiting = writeups.filter(unsigned).length;
   if (waiting) out.push(waiting === 1 ? "One write-up still needs a signature." : `${waiting} write-ups still need a signature.`);
   return out;
@@ -105,7 +106,7 @@ export function PersonCard({ p, view, onClose }: { p: PersonFile; view: WeekView
           <div><dt>Can work</dt><dd><DayStrip p={p} /></dd></div>
           <div><dt>Hours wanted</dt><dd>{p.wants ?? "Not added"}</dd></div>
           <div><dt>Week of {shortDate(view.ctx.weekStart)}</dt><dd className={m?.overtime ? "warn" : ""}>{hrs(m?.worked ?? 0)} hours</dd></div>
-          <div><dt>Pay</dt><dd>{p.roles.map((r) => `$${money(rateOf(r))}`).join(", ")}</dd></div>
+          <div><dt>Pay</dt><dd><Pay p={p} /></dd></div>
           {p.phone && <div><dt>Phone</dt><dd><a href={`tel:${p.phone.replace(/[^+\d]/g, "")}`}>{p.phone}</a></dd></div>}
         </dl>
       </Panel>
@@ -154,7 +155,7 @@ export function Person({ p, view, writeups, edit, save, writeUp, openWriteup }: 
           </div>
           <div className="figures four">
             <div><span>Started</span><b>{p.started ? long(p.started) : "–"}</b><small>{p.started ? since(p.started, today) : add("start date")}</small></div>
-            <div><span>Pay</span><b>${money(rateOf(p.roles[0]!))}<i> an hour</i></b><small>{tippedAs(p.roles[0]!) ? "Plus tips" : "Not tipped"}</small></div>
+            <div><span>Pay</span><b>{rateOf(p.roles[0]!) ? <>${money(rateOf(p.roles[0]!))}<i> an hour</i></> : add("pay")}</b><small>{tippedAs(p.roles[0]!) ? "Plus tips" : "Not tipped"}</small></div>
             <div><span>Last pay change</span><b>{pay[0] ? long(pay[0].date) : "–"}</b><small>{pay[0]?.what ?? "None recorded"}</small></div>
             <div className={m?.overtime ? "bad" : ""}><span>Week of {shortDate(view.ctx.weekStart)}</span><b>{hrs(m?.worked ?? 0)}<i> hours</i></b><small>{p.wants ? `Wants ${p.wants}` : add("hours wanted")}</small></div>
           </div>
@@ -175,7 +176,7 @@ export function Person({ p, view, writeups, edit, save, writeUp, openWriteup }: 
           <section>
             <h2>Positions and pay</h2>
             <dl className="facts">
-              {p.roles.map((r) => <div key={r.roleId}><dt>{roleName(r.roleId)}</dt><dd>${money(rateOf(r))} an hour<small>{tippedAs(r) ? "Tipped" : "Not tipped"}</small></dd></div>)}
+              {p.roles.map((r) => <div key={r.roleId}><dt>{roleName(r.roleId)}</dt><dd>{rateOf(r) ? `$${money(rateOf(r))} an hour` : add("pay")}<small>{tippedAs(r) ? "Tipped" : "Not tipped"}</small></dd></div>)}
               {pay.map((r) => <div key={r.id}><dt>{long(r.date)}</dt><dd>{r.what}</dd></div>)}
             </dl>
           </section>

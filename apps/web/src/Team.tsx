@@ -3,14 +3,17 @@ import { formatCents, minimumWageFor, JURISDICTIONS, type Location, type StaffMe
 import { newId } from "./App.js";
 import { ALL_ROLES, DAY, ROLES, hrs, roleName, type WeekView } from "./model.js";
 import { Avatar, type PersonFile } from "./Person.js";
-import { TipPick } from "./Positions.js";
+import { SUGGESTIONS, moreSuggestions, positionId, sharedRate } from "./positions.js";
 import { Icon, Panel } from "./ui.js";
 
+export type SavePerson = (p: StaffMember, isNew: boolean, names: Record<string, string>) => void;
 export interface PersonDraft {
   id: string | null;
   name: string;
   /** Role id to hourly rate as typed. Present = trained for it. */
   roles: Record<string, string>;
+  /** Names for positions this restaurant doesn't have yet, by id. */
+  names?: Record<string, string>;
   tips: Record<string, boolean>;
   days: Weekday[];
   max: string;
@@ -29,14 +32,19 @@ const role = (id: string) => ALL_ROLES.find((r) => r.id === id);
 export const tippedAs = (r: StaffMember["roles"][number]) => r.tipped ?? role(r.roleId)?.tipEligible ?? false;
 export const rateOf = (r: StaffMember["roles"][number]) => r.rateCents ?? role(r.roleId)?.defaultRateCents ?? 0;
 
+/** Everyone's pay is their own, so it is always read from the person. */
+export const Pay = ({ p }: { p: StaffMember }) => (
+  <span className="pay">{p.roles.some((r) => rateOf(r) > 0) ? <><b>{p.roles.map((r) => (rateOf(r) > 0 ? `$${money(rateOf(r))}` : "–")).join(" / ")}</b> an hour</> : <span className="warn">Add pay</span>}</span>
+);
+
 export const draftOf = (p: PersonFile): PersonDraft => ({
-  id: p.id, name: p.name, roles: Object.fromEntries(p.roles.map((r) => [r.roleId, money(rateOf(r))])), tips: Object.fromEntries(p.roles.map((r) => [r.roleId, tippedAs(r)])),
+  id: p.id, name: p.name, roles: Object.fromEntries(p.roles.map((r) => [r.roleId, rateOf(r) > 0 ? money(rateOf(r)) : ""])), tips: Object.fromEntries(p.roles.map((r) => [r.roleId, tippedAs(r)])),
   days: [...p.availableDays], max: String(p.maxWeeklyHours), phone: p.phone ?? "", email: p.email ?? "", started: p.started ?? "", emergency: p.emergency ?? "", wants: p.wants ? String(p.wants) : "", notes: p.notes ?? "",
 });
 
 export function Team({ staff, view, draft, setDraft, save, loadSample }: {
   staff: StaffMember[]; view: WeekView; draft: PersonDraft | null; setDraft: (d: PersonDraft | null) => void;
-  save: (p: StaffMember, isNew: boolean) => void; loadSample: () => void;
+  save: SavePerson; loadSample: () => void;
 }) {
   const [find, setFind] = useState("");
   const active = staff.filter((p) => p.active);
@@ -48,7 +56,7 @@ export function Team({ staff, view, draft, setDraft, save, loadSample }: {
       <section className="hero slim">
         <div className="wrap hero-row">
           <div><h1>Team</h1><p>{active.length === 1 ? "1 person" : `${active.length} people`}. Who can work what, when, and for how much.</p></div>
-          <div className="hero-actions"><a className="ghost" href="#positions">Positions</a><a className="ghost" href="#import"><Icon name="file" />Import</a><button className="primary light" onClick={() => setDraft(BLANK_PERSON)}><Icon name="plus" />Add person</button></div>
+          <div className="hero-actions"><a className="ghost" href="#import"><Icon name="file" />Import</a><button className="primary light" onClick={() => setDraft(BLANK_PERSON)}><Icon name="plus" />Add person</button></div>
         </div>
       </section>
       <main className="wrap split">
@@ -69,7 +77,8 @@ export function Team({ staff, view, draft, setDraft, save, loadSample }: {
                   <li key={p.id}>
                     <a href={`#team/${p.id}`}>
                       <Avatar p={p as PersonFile} />
-                      <span className="who"><b>{p.name}</b><small>{p.roles.map((r) => `${roleName(r.roleId)} $${money(rateOf(r))}`).join(" · ")}</small></span>
+                      <span className="who"><b>{p.name}</b><small>{p.roles.map((r) => roleName(r.roleId)).join(", ")}</small></span>
+                      <Pay p={p} />
                       <span className="week" role="img" aria-label={`Works ${p.availableDays.map((d) => DAY[d]).join(", ")}`}>{DAY.map((d, i) => <i key={d} className={p.availableDays.includes(i as Weekday) ? "on" : ""}>{d[0]}</i>)}</span>
                       <span className={`load ${m?.overtime ? "warn" : ""}`}><b>{hrs(m?.worked ?? 0)}</b> of {p.maxWeeklyHours} hours</span>
                       <Icon name="right" />
@@ -90,7 +99,9 @@ export function Team({ staff, view, draft, setDraft, save, loadSample }: {
   );
 }
 
-export function PersonForm({ draft: d, setDraft, staff, save, house }: { house: Location; draft: PersonDraft; setDraft: (d: PersonDraft | null) => void; staff: StaffMember[]; save: (p: StaffMember, isNew: boolean) => void }) {
+const OWN = "own-name";
+
+export function PersonForm({ draft: d, setDraft, staff, save, house }: { house: Location; draft: PersonDraft; setDraft: (d: PersonDraft | null) => void; staff: StaffMember[]; save: SavePerson }) {
   const [tried, setTried] = useState(false);
   const existing = staff.find((p) => p.id === d.id);
   const roleIds = Object.keys(d.roles);
@@ -99,7 +110,8 @@ export function PersonForm({ draft: d, setDraft, staff, save, house }: { house: 
   const problems = [
     !d.name.trim() && "Add a name.",
     !roleIds.length && "Pick a position.",
-    roleIds.some((r) => !(Number(d.roles[r]) > 0)) && "Every position needs an hourly rate.",
+    roleIds.some((r) => !(Number(d.roles[r]) > 0)) && "Add what they're paid an hour.",
+    roleIds.some((r) => d.tips[r] === undefined) && "Say if they're tipped.",
     !d.days.length && "Pick at least one day.",
     d.wants.trim() !== "" && !(Number(d.wants) > 0 && Number(d.wants) <= 80) && "Hours wanted should be between 1 and 80.",
     !(max > 0 && max <= 80) && "Hours a week should be between 1 and 80.",
@@ -107,13 +119,21 @@ export function PersonForm({ draft: d, setDraft, staff, save, house }: { house: 
   const low = roleIds.some((r) => Number(d.roles[r]) > 0 && Number(d.roles[r]) * 100 < floor);
   const credit = !!JURISDICTIONS[house.jurisdiction].tipCredit && roleIds.every((r) => Number(d.roles[r]) * 100 >= floor || d.tips[r]);
   const [more, setMore] = useState(false);
-  const swap = (from: string | null, to: string) => {
-    const r = role(to);
-    if (!r) return;
-    const keep = Object.entries(d.roles).map(([k, v]) => (k === from ? [to, money(r.defaultRateCents)] : [k, v]));
-    setDraft({ ...d, roles: Object.fromEntries(from ? keep : [...keep, [to, money(r.defaultRateCents)]]), tips: { ...d.tips, [to]: r.tipEligible } });
+  /** The position being named by hand: an id already held, "" for a new line, or null for none. */
+  const [naming, setNaming] = useState<string | null>(null);
+  const nameOf = (id: string) => d.names?.[id] ?? roleName(id);
+  const hold = (from: string | null, to: string, name?: string) => {
+    if (to in d.roles) return setNaming(null);
+    const shared = sharedRate(to, staff);
+    const line: [string, string] = [to, shared ? money(shared) : ""];
+    const keep = Object.entries(d.roles).map(([k, v]) => (k === from ? line : ([k, v] as [string, string])));
+    const usual = role(to)?.tipEligible ?? SUGGESTIONS.find((x) => x.id === to)?.tipped;
+    const { [to]: _was, ...tips } = d.tips;
+    setDraft({ ...d, roles: Object.fromEntries(from ? keep : [...keep, line]), tips: typeof usual === "boolean" ? { ...tips, [to]: usual } : tips, ...(name ? { names: { ...d.names, [to]: name } } : {}) });
     setMore(false);
+    setNaming(null);
   };
+  const pick = (from: string | null, to: string) => (to === OWN ? setNaming(from ?? "") : hold(from, to));
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -122,19 +142,19 @@ export function PersonForm({ draft: d, setDraft, staff, save, house }: { house: 
     const file: PersonFile = {
       ...existing,
       id: d.id ?? newId(), name: d.name.trim(), active: true, maxWeeklyHours: max,
-      roles: roleIds.map((id) => ({ roleId: id, rateCents: Math.round(Number(d.roles[id]) * 100), tipped: d.tips[id] ?? role(id)?.tipEligible ?? false })),
+      roles: roleIds.map((id) => ({ roleId: id, rateCents: Math.round(Number(d.roles[id]) * 100), tipped: d.tips[id]! })),
       availableDays: [...d.days].sort(),
       phone: d.phone.trim(), email: d.email.trim(), started: d.started, emergency: d.emergency.trim(), notes: d.notes.trim(),
     };
     if (d.wants.trim()) file.wants = Number(d.wants);
     else delete file.wants;
-    save(file, !d.id);
+    save(file, !d.id, Object.fromEntries(roleIds.map((id) => [id, nameOf(id)])));
     setDraft(null);
   };
 
   return (
     <Panel title={existing ? existing.name : "Add person"} onClose={() => setDraft(null)} foot={<>
-      {existing && <button className="danger" onClick={() => { save({ ...existing, active: false }, false); setDraft(null); }}>Remove from team</button>}
+      {existing && <button className="danger" onClick={() => { save({ ...existing, active: false }, false, {}); setDraft(null); }}>Remove from team</button>}
       <button className="primary" form="person" type="submit">Save</button>
     </>}>
       <form id="person" onSubmit={submit} noValidate>
@@ -143,17 +163,22 @@ export function PersonForm({ draft: d, setDraft, staff, save, house }: { house: 
           {[...roleIds, ...(more || !roleIds.length ? [null] : [])].map((id) => (
             <div className="held" key={id ?? "new"}>
               <div className="held-top">
-                <select aria-label="Position" value={id ?? ""} onChange={(e) => swap(id, e.target.value)}>
-                  {!id && <option value="" disabled>Choose a position</option>}
-                  {ALL_ROLES.filter((r) => r.id === id || (!(r.id in d.roles) && ROLES.includes(r))).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-                </select>
-                {id && <span className="money">$<input inputMode="decimal" aria-label={`${roleName(id)} hourly rate`} value={d.roles[id]} onChange={(e) => setDraft({ ...d, roles: { ...d.roles, [id]: e.target.value } })} /></span>}
-                {roleIds.length > 1 && id && <button type="button" className="round" aria-label={`Remove ${roleName(id)}`} onClick={() => { const { [id]: _off, ...roles } = d.roles; setDraft({ ...d, roles }); }}><Icon name="close" /></button>}
+                {naming === (id ?? "") ? <OwnName onDone={(name) => (name ? hold(id, positionId(name, newId), name) : setNaming(null))} /> : (
+                  <select aria-label="Position" value={id ?? ""} onChange={(e) => pick(id, e.target.value)}>
+                    {!id && <option value="" disabled>Choose a position</option>}
+                    {id && !ALL_ROLES.some((r) => r.id === id) && <option value={id}>{nameOf(id)}</option>}
+                    {ALL_ROLES.filter((r) => r.id === id || (!(r.id in d.roles) && ROLES.includes(r))).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                    <option value={OWN}>Type your own name…</option>
+                    <optgroup label="More">{moreSuggestions().filter((x) => !(x.id in d.roles)).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</optgroup>
+                  </select>
+                )}
+                {id && naming !== id && <span className="money">$<input inputMode="decimal" placeholder="0" aria-label={`${nameOf(id)} hourly rate`} aria-invalid={tried && !(Number(d.roles[id]) > 0)} value={d.roles[id]} onChange={(e) => setDraft({ ...d, roles: { ...d.roles, [id]: e.target.value } })} />an hour</span>}
+                {roleIds.length > 1 && id && <button type="button" className="round" aria-label={`Remove ${nameOf(id)}`} onClick={() => { const { [id]: _off, ...roles } = d.roles; setDraft({ ...d, roles }); }}><Icon name="close" /></button>}
               </div>
-              {id && <div className="held-tip"><span>{d.name.trim() ? `Is ${d.name.trim().split(" ")[0]} tipped?` : "Are they tipped?"}</span><TipPick name={roleName(id)} value={d.tips[id] ?? null} onChange={(t) => setDraft({ ...d, tips: { ...d.tips, [id]: t } })} /></div>}
+              {id && <div className="held-tip"><span>{d.name.trim() ? `Is ${d.name.trim().split(" ")[0]} tipped?` : "Are they tipped?"}</span><TipPick name={nameOf(id)} value={d.tips[id] ?? null} onChange={(t) => setDraft({ ...d, tips: { ...d.tips, [id]: t } })} /></div>}
             </div>
           ))}
-          {roleIds.length > 0 && !more && ROLES.some((r) => !(r.id in d.roles)) && <button type="button" className="link" onClick={() => setMore(true)}>Add another position</button>}
+          {roleIds.length > 0 && !more && <button type="button" className="link" onClick={() => setMore(true)}>Add another position</button>}
         </fieldset>
         <fieldset><legend>Days they can work</legend>
           <div className="daypick">{DAY.map((label, i) => {
@@ -175,5 +200,20 @@ export function PersonForm({ draft: d, setDraft, staff, save, house }: { house: 
         {tried && problems.length > 0 && <p className="note bad" role="alert">{problems.join(" ")}</p>}
       </form>
     </Panel>
+  );
+}
+
+function OwnName({ onDone }: { onDone: (name: string) => void }) {
+  const [name, setName] = useState("");
+  return <input className="own" aria-label="Your name for the position" placeholder="What you call it" autoFocus autoComplete="off" maxLength={40} value={name} onChange={(e) => setName(e.target.value)}
+    onBlur={() => onDone(name.trim())} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onDone(name.trim()); } if (e.key === "Escape") { e.stopPropagation(); onDone(""); } }} />;
+}
+
+export function TipPick({ name, value, onChange }: { name: string; value: boolean | null; onChange: (tipped: boolean) => void }) {
+  return (
+    <span className="tippick" role="group" aria-label={`Is ${name} tipped?`}>
+      <button type="button" aria-pressed={value === true} onClick={() => onChange(true)}>Tipped</button>
+      <button type="button" aria-pressed={value === false} onClick={() => onChange(false)}>Not tipped</button>
+    </span>
   );
 }

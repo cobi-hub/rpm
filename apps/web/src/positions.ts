@@ -11,7 +11,7 @@ export interface Position {
   removed?: boolean;
 }
 
-/** What a restaurant has until it sets its own: the front of house positions in the ALBA LA workbook. */
+/** What a restaurant starts with: the front of house positions in the ALBA LA workbook. */
 export const DEFAULT_POSITIONS: readonly Position[] = foHRoles
   .filter((r) => r.department === "FOH")
   .map((r) => ({ id: r.id, name: r.name, rateCents: r.defaultRateCents, tipped: r.tipEligible }));
@@ -59,6 +59,39 @@ export function setPositions(list: readonly Position[]): void {
 }
 export const roleName = (id: string) => ALL_ROLES.find((r) => r.id === id)?.name ?? SUGGESTIONS.find((s) => s.id === id)?.name ?? id;
 
+/**
+ * There is no list of positions to manage. A position exists because someone holds it or the budget needs it.
+ * Adds any that are missing, brings back ones taken off, or returns null when nothing changes.
+ * `rateCents` is only an estimate for the budget until someone holds the position. People's pay is always their own.
+ */
+export function withPositions(list: readonly Position[], held: readonly { id: string; name: string; rateCents?: number; tipped?: boolean }[]): Position[] | null {
+  const next = [...list];
+  let changed = false;
+  for (const h of held) {
+    const i = next.findIndex((p) => p.id === h.id);
+    if (i >= 0 && !next[i]!.removed) continue;
+    const s = SUGGESTIONS.find((x) => x.id === h.id);
+    if (i >= 0) {
+      const { removed: _back, ...p } = next[i]!;
+      next[i] = p;
+    } else next.push({ id: h.id, name: h.name, rateCents: h.rateCents ?? 0, tipped: h.tipped ?? s?.tipped ?? false, ...(s?.kitchen ? { kitchen: true } : {}) });
+    changed = true;
+  }
+  return changed ? next : null;
+}
+/** The id for a typed name: one this restaurant has or had, a usual one, or a new one. */
+export const positionId = (name: string, newId: () => string) => (ALL_ROLES.find((r) => samePosition(r.name, name)) ?? SUGGESTIONS.find((s) => samePosition(s.name, name)))?.id ?? newId();
+/** Usual positions not in use here yet. */
+export const moreSuggestions = () => SUGGESTIONS.filter((s) => !ROLES.some((r) => r.id === s.id || samePosition(r.name, s.name)));
+
+/** In a house that takes the tip credit, everyone tipped in a position is paid the same. Only then is the rate filled in for a new person. */
+export function sharedRate(roleId: string, staff: readonly StaffMember[]): number | null {
+  const held = staff.filter((p) => p.active).flatMap((p) => p.roles.filter((r) => r.roleId === roleId));
+  const cents = held.map((r) => r.rateCents ?? ALL_ROLES.find((x) => x.id === roleId)?.defaultRateCents ?? 0);
+  const tipped = held.every((r) => r.tipped ?? ALL_ROLES.find((x) => x.id === roleId)?.tipEligible);
+  return held.length > 1 && tipped && cents[0]! > 0 && cents.every((c) => c === cents[0]) ? cents[0]! : null;
+}
+
 export const samePosition = (a: string, b: string) => plainJob(a) === plainJob(b);
 const plainJob = (s: string) => s.normalize("NFD").toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim().replace(/s$/, "");
 
@@ -104,7 +137,7 @@ export function averageRates(staff: readonly StaffMember[]): ReadonlyMap<string,
   return new Map([...rates].map(([id, list]) => [id, Math.round(list.reduce((a, b) => a + b, 0) / list.length)]));
 }
 
-/** A budget always covers exactly this restaurant's positions, at average pay, or the position's own rate until someone holds it. */
+/** A budget always covers exactly this restaurant's positions, at average pay, or an estimate until someone holds it. */
 export const fitTemplate = (t: LaborTemplate, averages?: ReadonlyMap<string, number>): LaborTemplate => ({
   ...t,
   lines: ROLES.map((r) => ({ roleId: r.id, rateCents: averages?.get(r.id) ?? r.defaultRateCents, headcount: t.lines.find((l) => l.roleId === r.id)?.headcount ?? {} })),

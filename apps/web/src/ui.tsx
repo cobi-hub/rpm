@@ -31,12 +31,20 @@ export function Icon({ name }: { name: IconName }) {
   );
 }
 
-export function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string }[]; onChange: (v: T) => void }) {
+/** A red count: go and look at this. */
+export const Alert = ({ n }: { n: number }) => <span className="attn">{n}<span className="sr-only"> need attention</span></span>;
+
+/** On or off, as on a phone. */
+export function Switch({ label, note, on, onChange }: { label: string; note: string; on: boolean; onChange: (on: boolean) => void }) {
+  return <button type="button" role="switch" aria-checked={on} className="switch" onClick={() => onChange(!on)}><span><b>{label}</b><small>{note}</small></span><i /></button>;
+}
+
+export function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string; /** How many things need attention, shown in red. */ alert?: number }[]; onChange: (v: T) => void }) {
   return (
     <div className="seg" role="group" aria-label={label}>
       {options.map((o) => (
         <button type="button" key={o.id} aria-pressed={o.id === value} onClick={() => o.id !== value && onChange(o.id)}>
-          {o.label}
+          {o.label}{!!o.alert && <Alert n={o.alert} />}
         </button>
       ))}
     </div>

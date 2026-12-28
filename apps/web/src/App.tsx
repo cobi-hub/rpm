@@ -17,8 +17,7 @@ import { Schedule, type Selection } from "./Schedule.js";
 import { host, useData, type Doc } from "./store.js";
 import { BLANK_PERSON, PersonForm, Team, draftOf, type PersonDraft } from "./Team.js";
 import { Person, PersonCard, withPayHistory, type PersonFile } from "./Person.js";
-import { PositionsForm, toRows, type PositionRow } from "./Positions.js";
-import { BLANK_BUDGET, DEFAULT_POSITIONS, averageRates, fitTemplate, openShifts, setPositions, type Position } from "./positions.js";
+import { BLANK_BUDGET, DEFAULT_POSITIONS, averageRates, fitTemplate, openShifts, setPositions, withPositions, type Position } from "./positions.js";
 import { demoWeek, type Act, type Demo } from "./demo.js";
 import { Cases } from "./Cases.js";
 import { Hiring } from "./Hiring.js";
@@ -44,8 +43,12 @@ const TABS = [
   { id: "budget", label: "Budget", icon: "dollar" },
 ] as const;
 /** Screens without a tab of their own light up the tab they belong to. */
-const UNDER: Partial<Record<Screen, Screen>> = { writeups: "team", import: "team", company: "home", positions: "team", payday: "home", inbox: "home", tonight: "home", owner: "home", hiring: "team", cases: "team", staffapp: "team" };
-const screenFromHash = (): Screen => SCREENS.find((s) => s === location.hash.slice(1).split("/")[0]) ?? "home";
+const UNDER: Partial<Record<Screen, Screen>> = { writeups: "team", import: "team", company: "home", payday: "home", inbox: "home", tonight: "home", owner: "home", hiring: "team", cases: "team", staffapp: "team" };
+const screenFromHash = (): Screen => {
+  const at = location.hash.slice(1).split("/")[0];
+  // The old positions page: everyone's pay is on Team now.
+  return at === "positions" ? "team" : SCREENS.find((s) => s === at) ?? "home";
+};
 /** "#team/abc" is one person's file. */
 const personFromHash = () => /^#team\/([\w-]+)$/.exec(location.hash)?.[1] ?? null;
 const DEFAULT_SETUP: Setup = { companyName: "", restaurant: "", place: "la", step: "team" };
@@ -58,12 +61,10 @@ export interface UiState {
   draft: PersonDraft | null;
   writeup: WriteupDraft | null;
   company: CompanyDraft | null;
-  /** Positions being edited, before they are saved. */
-  positions: PositionRow[] | null;
   /** Where setup is up to. null once it is finished, or before it has been opened. */
   stage: Stage | null;
 }
-type Stage = "opening" | "details" | "positions" | "team";
+type Stage = "opening" | "details" | "team";
 const VISITED = "rpm-visited";
 /** Someone new lands on the black opening, so the page starts black for them and white for everyone else. */
 const beenHere = () => { try { return localStorage.getItem(VISITED) === "1"; } catch { return false; } };
@@ -84,7 +85,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
   const [startingOver, setStartingOver] = useState(false);
   const [talking, setTalking] = useState(false);
   const [ideas, setIdeas] = useState(false);
-  const [ui, setUi] = useState<UiState>({ weekStart: nextMonday(localToday()), by: "position", day: 0, planId: "current", draft: null, writeup: null, company: null, positions: null, stage: null, ...saved });
+  const [ui, setUi] = useState<UiState>({ weekStart: nextMonday(localToday()), by: "position", day: 0, planId: "current", draft: null, writeup: null, company: null, stage: null, ...saved });
   const [selection, setSelection] = useState<Selection | null>(null);
   const [undo, setUndo] = useState<{ label: string; changes: Change[] }[]>([]);
   const [toast, setToast] = useState<{ text: string; undoable: boolean } | null>(null);
@@ -178,19 +179,19 @@ export function App({ saved }: { saved: Partial<UiState> }) {
     commit("Everything cleared", COLLECTIONS.flatMap((c) => Object.keys(data.docs[c] ?? {}).map((id) => ({ path: `${c}/${id}`, data: null }))));
     setStartingOver(false);
     setSelection(null);
-    patch({ draft: null, writeup: null, company: null, positions: null, planId: "current", stage: "opening" });
+    patch({ draft: null, writeup: null, company: null, planId: "current", stage: "opening" });
     location.hash = "#home";
   };
-  const savePerson = (p: PersonFile, isNew: boolean) => commit(
-    isNew ? `${p.name} added to the team` : p.active ? `${p.name} updated` : `${p.name} removed from the team`,
-    [{ path: `people/${p.id}`, data: withPayHistory(staff.find((x) => x.id === p.id), p, localToday(), newId) }],
-  );
-  const savePositions = (list: Position[]) => {
-    commit("Positions saved", [{ path: "setup/positions", data: { list } }]);
-    patch({ positions: null });
+  const list = positions ?? DEFAULT_POSITIONS;
+  const savePerson = (p: PersonFile, isNew: boolean, names: Record<string, string> = {}) => {
+    const more = withPositions(list, p.active ? p.roles.map((r) => ({ id: r.roleId, name: names[r.roleId] ?? roleName(r.roleId), ...r })) : []);
+    if (more) setPositions(more);
+    commit(isNew ? `${p.name} added to the team` : p.active ? `${p.name} updated` : `${p.name} removed from the team`, [
+      ...(more ? [{ path: "setup/positions", data: { list: more } }] : []),
+      { path: `people/${p.id}`, data: withPayHistory(staff.find((x) => x.id === p.id), p, localToday(), newId) },
+    ]);
   };
-  const rows = ui.positions ?? toRows(positions ?? (staff.some((p) => p.active) ? DEFAULT_POSITIONS : []));
-  const inUse = (id: string) => staff.filter((p) => p.active && p.roles.some((r) => r.roleId === id)).length;
+  const savePositions = (label: string, next: Position[]) => commit(label, [{ path: "setup/positions", data: { list: next } }]);
 
   const people = staff.filter((p) => p.active);
   const go = (s: Screen) => {
@@ -229,10 +230,10 @@ export function App({ saved }: { saved: Partial<UiState> }) {
   };
   const demo = (data.docs["company"]?.["demo"] as unknown as Demo | undefined) ?? {};
   const saveDemo = (d: Partial<Demo>, label: string) => commit(label, [{ path: "company/demo", data: { ...demo, ...d } }]);
-  /** Settles one sample item, or reopens it with null. */
   /** The night Hours and tips opens on, when the inbox sends you there. */
   const [payNight, setPayNight] = useState<number | null>(null);
   useEffect(() => { if (tab !== "payday") setPayNight(null); }, [tab]);
+  /** Settles one sample item, or reopens it with null. */
   const act: Act = (id, value, label) => {
     const { [id]: _old, ...rest } = demo.done ?? {};
     saveDemo({ done: value === null ? rest : { ...rest, [id]: value } }, label);
@@ -251,9 +252,9 @@ export function App({ saved }: { saved: Partial<UiState> }) {
   const editPerson = staff.find((p) => p.id === personId) as PersonFile | undefined;
   const cardPerson = staff.find((p) => p.id === card) as PersonFile | undefined;
   const addPositions = (made: Position[]) => {
-    const list = [...(positions ?? DEFAULT_POSITIONS), ...made];
-    setPositions(list);
-    commit("Added. Check which are tipped, under Positions", [{ path: "setup/positions", data: { list } }]);
+    const next = [...list.filter((p) => !made.some((m) => m.id === p.id)), ...made];
+    setPositions(next);
+    savePositions(made.length === 1 ? `${made[0]!.name} included` : `${made.length} jobs included`, next);
   };
   const setLogo = (l: Logo | null) => commit(l ? "Logo added" : "Logo removed", [{ path: "setup/logo", data: l }]);
   const finishSetup = () => {
@@ -265,7 +266,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
   const addPeople = (list: StaffMember[], label = `Added ${list.length} to your team`) => commit(label, list.map((p) => ({ path: `people/${p.id}`, data: p })));
 
   const facts = () => {
-    if (!setup || stage === "details") return "The manager is setting up. This screen takes a document upload, or the restaurant name, address and EIN. The address sets the wage rules and pay schedule by itself. Next they set positions and hourly rates, then build or import their team, then reach the home screen.";
+    if (!setup || stage === "details") return "The manager is setting up. This screen takes a document upload, or the restaurant name, address and EIN. The address sets the wage rules and pay schedule by itself. Next they build or import their team, then reach the home screen.";
     const lines = [
       `Restaurant: ${setup.restaurant}. Setup ${stage ? "in progress: adding the team" : "finished"}.${company?.payEvery ? ` Staff are paid every ${company.payEvery}.`.replace("every twice", "twice") : ""} Current screen: ${tab}. The screens inbox, tonight, payday, hiring, cases, owner and staffapp run on made-up sample data; never present anything on them as real.`,
       `Team (${people.length}): ${people.map((p) => `${p.name} (${p.roles.map((r) => roleName(r.roleId)).join(", ")}${view.minutes.has(p.id) ? `, ${hrs(view.minutes.get(p.id)!.worked)}h this week` : ""})`).join("; ") || "nobody yet"}`,
@@ -308,7 +309,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
     <div className="app">
       {data.ready && stage !== "opening" && <header className="top">
         <div className="wrap bar">
-          {!stage && <Menu current={tab} startOver={() => setStartingOver(true)} />}
+          {!stage && <Menu current={tab} alerts={{ payday: demoWeek(lastFullWeek(), house, demo).open.length }} startOver={() => setStartingOver(true)} />}
           <a className="brand" href="#home" aria-label="RPM, go to home">
             <b>RPM<i className="stop" /></b>
             {logo ? <img className={logo.onBlack ? "on-black" : ""} src={logo.src} alt={setup?.restaurant ?? "Your logo"} /> : setup && !stage && <small>{setup.restaurant}</small>}
@@ -346,19 +347,12 @@ export function App({ saved }: { saved: Partial<UiState> }) {
       ) : stage === "details" ? (
         <main className="wrap narrow setup">
           <h1>The basics. <span>You only do this once.</span></h1>
-          <CompanyForm logo={logo} setLogo={setLogo} draft={details} setDraft={(d) => patch({ company: d })} claude={claude} submitLabel="Continue" onSubmit={(s, c) => { saveCompany(s, c); patch({ stage: "positions" }); scrollTo(0, 0); }} />
-        </main>
-      ) : stage === "positions" ? (
-        <main className="wrap narrow setup">
-          <h1>Positions and pay. <span>Use your own names.</span></h1>
-          <PositionsForm rows={rows} setRows={(positions) => patch({ positions })} before={positions ?? []} inUse={inUse} submitLabel="Continue"
-            onSubmit={(list) => { savePositions(list); patch({ stage: "team" }); scrollTo(0, 0); }}
-            onBack={() => { patch({ stage: "details" }); scrollTo(0, 0); }} onSkip={() => { patch({ stage: "team" }); scrollTo(0, 0); }} />
+          <CompanyForm logo={logo} setLogo={setLogo} draft={details} setDraft={(d) => patch({ company: d })} claude={claude} submitLabel="Continue" onSubmit={(s, c) => { saveCompany(s, c); patch({ stage: "team" }); scrollTo(0, 0); }} />
         </main>
       ) : stage === "team" || !setup ? (
         <TeamStep
           restaurant={setup?.restaurant ?? "your restaurant"} staff={people} claude={claude} addPeople={addPeople} addPositions={addPositions}
-          addOne={() => patch({ draft: BLANK_PERSON })} loadSample={loadSample} done={finishSetup} back={() => { patch({ stage: "positions" }); scrollTo(0, 0); }}
+          addOne={() => patch({ draft: BLANK_PERSON })} loadSample={loadSample} done={finishSetup} back={() => { patch({ stage: "details" }); scrollTo(0, 0); }}
         />
       ) : tab === "home" ? (
         <Home
@@ -391,11 +385,6 @@ export function App({ saved }: { saved: Partial<UiState> }) {
           <section className="hero slim"><div className="wrap narrow"><h1>Import your team</h1><p>You'll check every name before it's added.</p></div></section>
           <main className="wrap narrow"><ImportTeam staff={staff} claude={claude} addPositions={addPositions} add={(list) => { addPeople(list); go("team"); }} /></main>
         </>
-      ) : tab === "positions" ? (
-        <>
-          <section className="hero slim"><div className="wrap narrow"><h1>Positions and pay</h1><p>Use your own names. A new person starts at the rate you set here. People already on the team keep theirs.</p></div></section>
-          <main className="wrap narrow"><PositionsForm rows={rows} setRows={(positions) => patch({ positions })} before={positions ?? DEFAULT_POSITIONS} inUse={inUse} submitLabel="Save" onSubmit={(list) => { savePositions(list); history.length > 1 ? history.back() : go("team"); }} /></main>
-        </>
       ) : tab === "company" ? (
         <>
           <section className="hero slim"><div className="wrap narrow"><h1>Company details</h1></div></section>
@@ -421,6 +410,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
         <Budget
           planId={ui.planId} setPlanId={(planId) => patch({ planId })} plan={plan} hasSecond={hasSecond} weekStart={ui.weekStart} staff={staff} openCard={setCard}
           sales={sales} saved={savedSales} sample={sampleSales} saveSales={(s, label) => commit(label, [{ path: "company/sales", data: s }])}
+          positions={list} savePositions={savePositions}
           save={(id, t, label) => commit(label, [{ path: planPath(id), data: t }])}
           remove={(id) => commit(`${PLAN_NAMES[id]} removed`, [{ path: planPath(id), data: null }])}
         />
@@ -440,7 +430,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
       )}
 
       {data.ready && !stage && tab === "team" && editPerson && ui.draft && (
-        <div className="over"><PersonForm draft={ui.draft} setDraft={(draft) => patch({ draft })} staff={staff} house={house} save={(p, isNew) => { savePerson(p, isNew); if (!p.active) go("team"); }} /></div>
+        <div className="over"><PersonForm draft={ui.draft} setDraft={(draft) => patch({ draft })} staff={staff} house={house} save={(p, isNew, names) => { savePerson(p, isNew, names); if (!p.active) go("team"); }} /></div>
       )}
       {cardPerson && !stage && <PersonCard p={cardPerson} view={view} onClose={() => setCard(null)} />}
       {ideas && !stage && <Practices screen={tab} view={view} go={() => go("schedule")} onClose={() => setIdeas(false)} />}
@@ -451,7 +441,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
         </Panel></div>
       )}
       {data.ready && stage === "team" && ui.draft && (
-        <div className="over"><PersonForm draft={ui.draft} setDraft={(draft) => patch({ draft })} staff={staff} house={house} save={(p) => addPeople([p], `${p.name} added to the team`)} /></div>
+        <div className="over"><PersonForm draft={ui.draft} setDraft={(draft) => patch({ draft })} staff={staff} house={house} save={(p, _new, names) => savePerson(p, true, names)} /></div>
       )}
       {talking && (
         <div className="over"><Panel title="What do you need?" onClose={() => { setTalking(false); it.voice.finish(); }}><Talk it={it} hint={stage === "details" ? "Tap and tell me your restaurant’s name and address." : "Tap and say it. “Write up Juan.” “Who’s in overtime?”"} /></Panel></div>

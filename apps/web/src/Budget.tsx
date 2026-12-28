@@ -2,10 +2,11 @@ import { Fragment, useEffect, useState } from "react";
 import { addDays, templateCost, type LaborTemplate, type LocalDate, type StaffMember } from "@rpm/core";
 import { DAY, PLAN_NAMES, WORKBOOK, clock, dayDate, mondayOf, localToday, roleName, shortDate, usd, type PlanId } from "./model.js";
 import { Avatar, type PersonFile } from "./Person.js";
-import { BLANK_BUDGET, fitTemplate, hasLunch, isBlank, openShifts, withLunch, withoutLunch } from "./positions.js";
+import { BLANK_BUDGET, fitTemplate, hasLunch, isBlank, openShifts, moreSuggestions, positionId, withLunch, withPositions, withoutLunch, type Position } from "./positions.js";
 import { looksOff } from "./odd.js";
 import { POS, lastFullWeek } from "./pos.js";
 import { HISTORY, holidaysIn, project, timeOfYear, type HistoryId, type Sales } from "./sales.js";
+import { newId } from "./App.js";
 import { money, rateOf } from "./Team.js";
 import { Icon, Panel, Segmented } from "./ui.js";
 
@@ -37,12 +38,18 @@ function NumberBox({ value, max, decimals = false, hint, label, tone = "", askin
 
 const TIMES = Array.from({ length: 36 }, (_, i) => `${String(6 + Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`).filter((t) => t < "24");
 
-export function Budget({ planId, setPlanId, plan, hasSecond, weekStart, staff, openCard, sales, saved, sample, saveSales, save, remove }: {
+export function Budget({ planId, setPlanId, plan, hasSecond, weekStart, staff, openCard, positions, savePositions, sales, saved, sample, saveSales, save, remove }: {
   planId: PlanId; setPlanId: (id: PlanId) => void; plan: (id: PlanId) => LaborTemplate; hasSecond: boolean; weekStart: LocalDate;
-  staff: StaffMember[]; openCard: (id: string) => void; sales: Sales; saved: Sales; sample: ReadonlySet<LocalDate>; saveSales: (s: Sales, label: string) => void;
+  staff: StaffMember[]; positions: readonly Position[]; savePositions: (label: string, list: Position[]) => void; openCard: (id: string) => void; sales: Sales; saved: Sales; sample: ReadonlySet<LocalDate>; saveSales: (s: Sales, label: string) => void;
   save: (id: PlanId, t: LaborTemplate, label: string) => void; remove: (id: PlanId) => void;
 }) {
   const [who, setWho] = useState<string | null>(null);
+  const [naming, setNaming] = useState<string | null>(null);
+  const add = (roleId: string, name: string) => {
+    const next = withPositions(positions, [{ id: roleId, name }]);
+    if (next) savePositions(`${name} added`, next);
+    setNaming(null);
+  };
   const [ask, setAsk] = useState<{ row: string; cell: string; n: number; save: () => void } | null>(null);
   const id: PlanId = hasSecond ? planId : "current";
   const t = plan(id);
@@ -110,7 +117,7 @@ export function Budget({ planId, setPlanId, plan, hasSecond, weekStart, staff, o
                     const o = other ? other.lines.find((x) => x.roleId === l.roleId)?.headcount[d.id] ?? 0 : n;
                     return <td key={d.id}><NumberBox value={n} max={40} tone={d.hours === 0 || (!n && !o) ? "faint" : n > o ? "up" : n < o ? "down" : ""} label={`${roleName(l.roleId)}, ${d.label}`} asking={asking(l.roleId, d.id)} onSave={(v) => entered(l.roleId, d.id, v, n, inRow(d.id), 15, () => heads(l.roleId, [d.id], v, d.label))} /></td>;
                   })}
-                  <td className="num"><b>{usd(cost.byRole[l.roleId] ?? 0)}</b><small>{holds(l.roleId).length ? "avg. " : ""}${money(l.rateCents)} an hour</small></td>
+                  <td className="num"><b>{usd(cost.byRole[l.roleId] ?? 0)}</b><small>{!l.rateCents ? "No pay yet" : `${holds(l.roleId).length ? "avg." : "about"} $${money(l.rateCents)} an hour`}</small></td>
                 </tr>{askRow(l.roleId)}</Fragment>
                 );
               })}
@@ -123,19 +130,26 @@ export function Budget({ planId, setPlanId, plan, hasSecond, weekStart, staff, o
           <label className="plan">{lunch ? "Dinner starts" : "Shifts start"}<select value={startOf(dinner)} onChange={(e) => start(false, e.target.value)}>{TIMES.map((x) => <option key={x} value={x}>{clock(x)}</option>)}</select></label>
           {lunch && <label className="plan">Lunch starts<select value={startOf(t.dayparts.filter((d) => d.id.endsWith("_LUNCH")))} onChange={(e) => start(true, e.target.value)}>{TIMES.map((x) => <option key={x} value={x}>{clock(x)}</option>)}</select></label>}
           <button className="link" onClick={() => save(id, lunch ? withoutLunch(t) : withLunch(t), lunch ? "Lunch removed" : "Lunch added")}>{lunch ? "Remove lunch" : "Add lunch"}</button>
-          <a className="link" href="#positions">Change positions and pay</a>
+          <label className="plan">Add a position<select value="" onChange={(e) => (e.target.value === "own" ? setNaming("") : add(e.target.value, roleName(e.target.value)))}><option value="" disabled>Choose</option><option value="own">Type your own name…</option>{moreSuggestions().map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+          {naming !== null && <form className="plan" onSubmit={(e) => { e.preventDefault(); if (naming.trim()) add(positionId(naming, newId), naming.trim()); }}><input aria-label="Name of the position" placeholder="What you call it" autoFocus maxLength={40} value={naming} onChange={(e) => setNaming(e.target.value)} /><button className="secondary">Add</button></form>}
           {blank && !hasSecond && <button className="link" onClick={() => save(id, openShifts(fitTemplate(WORKBOOK.current)), "Started from the ALBA LA numbers")}>Start from the ALBA LA numbers</button>}
           {!blank && !hasSecond && <button className="link" onClick={() => { save("new", { ...t }, "Second plan added"); setPlanId("new"); }}>Compare with a second plan</button>}
           {hasSecond && <button className="link" onClick={() => { remove("new"); setPlanId("current"); }}>Remove the new plan</button>}
           {!blank && <button className="link" onClick={() => save(id, fitTemplate(BLANK_BUDGET), "Budget cleared")}>Clear and start again</button>}
         </div>
-        <p className="note">Each position uses the average pay of the people who hold it. Hourly wages only. Salaries, taxes and benefits sit outside this total.</p>
+        <p className="note">Each position uses the average pay of the people who hold it, or an estimate until someone does. Hourly wages only. Salaries, taxes and benefits sit outside this total.</p>
       </main>
       {who && (
         <div className="over"><Panel title={roleName(who)} sub={`${holds(who).length} on the team`} onClose={() => setWho(null)}>
           {holds(who).length ? <ul className="picks">{holds(who).map((p) => (
-            <li key={p.id}><button className="pick" onClick={() => { setWho(null); openCard(p.id); }}><Avatar p={p as PersonFile} /><span className="who"><b>{p.name}</b><small>${money(rateOf(p.roles.find((r) => r.roleId === who)!))} an hour, {p.availableDays.length === 7 ? "every day" : p.availableDays.map((d) => DAY[d]).join(", ")}</small></span><Icon name="right" /></button></li>
+            <li key={p.id}><button className="pick" onClick={() => { setWho(null); openCard(p.id); }}><Avatar p={p as PersonFile} /><span className="who"><b>{p.name}</b><small>{rateOf(p.roles.find((r) => r.roleId === who)!) ? `$${money(rateOf(p.roles.find((r) => r.roleId === who)!))} an hour` : "Pay not added"}, {p.availableDays.length === 7 ? "every day" : p.availableDays.map((d) => DAY[d]).join(", ")}</small></span><Icon name="right" /></button></li>
           ))}</ul> : <p className="note">Nobody has this position yet. <a href="#team">Add someone on Team</a>.</p>}
+          <label className="field">What you call it<input key={who} defaultValue={roleName(who)} maxLength={40} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} onBlur={(e) => {
+            const name = e.target.value.trim();
+            if (name && name !== roleName(who)) savePositions(`Renamed to ${name}`, positions.map((p) => (p.id === who ? { ...p, name } : p)));
+            else e.target.value = roleName(who);
+          }} /></label>
+          {!holds(who).length && <button className="link" onClick={() => { savePositions(`${roleName(who)} taken off the budget`, positions.map((p) => (p.id === who ? { ...p, removed: true } : p))); setWho(null); }}>Take it off the budget</button>}
         </Panel></div>
       )}
     </>

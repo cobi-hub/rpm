@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { Icon } from "./ui.js";
+import { Alert, Icon } from "./ui.js";
 
 const GROUPS = [
   { name: "Today", links: [["Inbox", "inbox"], ["Tonight", "tonight"], ["Hours and tips", "payday"]] },
   { name: "People", links: [["Hiring", "hiring"], ["HR cases", "cases"], ["Your staff's app", "staffapp"]] },
-  { name: "Business", links: [["All restaurants", "owner"], ["Positions and pay", "positions"], ["Company details", "company"]] },
+  { name: "Business", links: [["All restaurants", "owner"], ["Company details", "company"]] },
 ] as const;
 
 /** Everything beyond the four main screens, behind one button at the top left. */
-export function Menu({ current, startOver }: { current: string; startOver: () => void }) {
+export function Menu({ current, alerts, startOver }: { current: string; /** Screens with something to look at, and how much. */ alerts: Record<string, number>; startOver: () => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -27,12 +27,12 @@ export function Menu({ current, startOver }: { current: string; startOver: () =>
   }, [open]);
   return (
     <div className="corner" ref={box}>
-      <button ref={button} className="menu-button" aria-label="Menu" aria-expanded={open} aria-controls="menu" onClick={() => setOpen(!open)}><Icon name={open ? "close" : "menu"} /></button>
+      <button ref={button} className="menu-button" aria-label="Menu" aria-expanded={open} aria-controls="menu" onClick={() => setOpen(!open)}><Icon name={open ? "close" : "menu"} />{!open && Object.values(alerts).some(Boolean) && <span className="attn dot"><span className="sr-only">Something needs attention</span></span>}</button>
       {open && <div className="menu-list" id="menu">
         {GROUPS.map((g) => (
           <section key={g.name} aria-label={g.name}>
             <small>{g.name}</small>
-            {g.links.map(([title, id]) => <a key={id} href={`#${id}`} aria-current={current === id ? "page" : undefined} onClick={() => setOpen(false)}>{title}</a>)}
+            {g.links.map(([title, id]) => <a key={id} href={`#${id}`} aria-current={current === id ? "page" : undefined} onClick={() => setOpen(false)}>{title}{!!alerts[id] && <Alert n={alerts[id]} />}</a>)}
           </section>
         ))}
         <button className="menu-end" onClick={() => { setOpen(false); startOver(); }}>Start over</button>

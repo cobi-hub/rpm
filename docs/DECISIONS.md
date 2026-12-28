@@ -30,7 +30,7 @@
 ## Positions, people files and budget (Dec 27, 2026, from Cobi)
 
 - The logo is optional, on the first white setup screen, and shows in the top bar.
-- Positions and hourly rates come before the team. Names are the restaurant's own: pick a suggestion or type one (`positions.ts`).
+- (Replaced, see "No positions page" below.) Positions and rates used to come before the team.
 - Adding a person: position, then the rate fills in, then "Are they tipped?".
 - From Team, a click opens the person's full file. From the schedule and budget, a click opens a quick card (photo, days, hours, pay), and one more opens the full file.
 - The file follows the wireframes. Hours worked, tips, pay statements and on-time record are left out until there is a time clock and payroll. Documents are tracked, not stored.
@@ -81,3 +81,19 @@ Cobi asked for the original wireframes to be worked into the app, with dummy inf
 - Cobi: the inbox follows who is signed in. The owner gets only the owner's items, a general manager theirs, HR theirs, set by each person's permission.
 - Until people have sign-ins, a "See it as" switch shows each one. It is a view, not a lock.
 - Cobi: nobody can just mark tips closed. The inbox has no such button. A night leaves the inbox only when every issue is settled and the night is locked in Hours and tips, and taking back an answer opens it again.
+
+## No positions page (Dec 27, 2026)
+
+- Cobi: remove "Positions and pay" entirely. People in one position earn different amounts, so one rate per position is wrong. Pay belongs to the person and shows on the Team roster.
+- A position exists because someone holds it or the budget uses it. Pick a usual name or type your own when adding a person, or on the budget.
+- A new person's rate is blank, unless at least two tipped people already hold that position at the same rate.
+- `setup/positions` is still stored. Its rates are only an estimate for the budget until someone holds the position.
+
+## Hours and tips (Dec 27, 2026)
+
+- Cobi: no "a point" figure. Problems such as a missed clock-out show in red, on the list and in the person's week, with a Fix button that asks what happened.
+- Overtime and state extra pay are approvals, not mistakes, so they stay black.
+- Cobi: "Close" is called "Open to approve", with a red count of what needs a look. The menu shows the same count.
+- Cobi: the week ends with totals by position and "A captain who works 5 days, 40 hours makes about X in tips": the position's tips for the week, divided by its hours, times 40.
+- Cobi: a switch turns the pool off for houses where tips are direct. Then each person keeps the tips from their own checks. Tipping out support staff in such a house is not built.
+- Cobi: attendance says "Create action", not "Log a day".

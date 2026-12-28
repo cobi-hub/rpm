@@ -1,6 +1,6 @@
 import type { StaffMember } from "@rpm/core";
 
-export const SCREENS = ["home", "schedule", "team", "budget", "writeups", "import", "company", "positions", "payday", "inbox", "tonight", "hiring", "cases", "owner", "staffapp"] as const;
+export const SCREENS = ["home", "schedule", "team", "budget", "writeups", "import", "company", "payday", "inbox", "tonight", "hiring", "cases", "owner", "staffapp"] as const;
 export type Screen = (typeof SCREENS)[number];
 
 export type Intent =
@@ -66,7 +66,7 @@ const GO: [RegExp, Screen][] = [
   [/\bimport\b|\bupload (my|the|our) (team|staff|roster)/, "import"],
   [/\bwrite[\s-]?ups\b/, "writeups"],
   [/\bcompany (details|info|information|settings)\b|\bein\b/, "company"],
-  [/\b(positions|job titles|pay rates|hourly rates)\b/, "positions"],
+  [/\b(positions|job titles|pay rates|hourly rates|roster)\b/, "team"],
   [/\b(staff|employee|team)('?s)? (app|phones?)\b/, "staffapp"],
   [/\binbox\b|\bto do list\b/, "inbox"],
   [/\b(hiring|candidates|applicants|onboarding)\b/, "hiring"],

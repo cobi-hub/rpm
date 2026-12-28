@@ -46,28 +46,28 @@ export function ImportTeam({ staff, claude, add, addPositions }: { staff: StaffM
     const unplaced = rows.filter((r) => !r.roleId).length;
     // Jobs in the file that aren't positions here yet, each with the pay the file shows most.
     const jobs = [...new Map(rows.filter((r) => !r.roleId && r.job).map((r) => [r.job.toLowerCase(), r.job])).values()].slice(0, 30);
+    const unpaid = rows.filter((r) => r.include && !(Number(r.rate) > 0)).length;
     const usual = (job: string) => {
       const n = new Map<string, number>();
       for (const r of rows) if (r.job.toLowerCase() === job.toLowerCase() && Number(r.rate) > 0) n.set(r.rate, (n.get(r.rate) ?? 0) + 1);
       return Number([...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0);
     };
-    const priced = jobs.filter((j) => usual(j) > 0);
     const adopt = () => {
-      const made = priced.map((name): Position => {
+      const made = jobs.map((name): Position => {
         const s = SUGGESTIONS.find((x) => samePosition(x.name, name) && !ROLES.some((r) => r.id === x.id));
         return { id: s?.id ?? newId(), name, rateCents: Math.round(usual(name) * 100), tipped: s?.tipped ?? false, ...(s?.kitchen ? { kitchen: true } : {}) };
       });
       addPositions(made);
       setRows(rows.map((r) => {
         const p = !r.roleId && made.find((m) => m.name.toLowerCase() === r.job.toLowerCase());
-        return p ? { ...r, roleId: p.id, rate: r.rate || String(p.rateCents / 100), include: !staff.some((s) => s.active && s.name.toLowerCase() === r.name.toLowerCase()) } : r;
+        return p ? { ...r, roleId: p.id, include: !staff.some((s) => s.active && s.name.toLowerCase() === r.name.toLowerCase()) } : r;
       }));
     };
     return (
       <div className="card importer">
         <h2>Check the list</h2>
-        <p className="note">Found {rows.length} {rows.length === 1 ? "person" : "people"}. Fix anything that looks off, then add them.{unplaced > 0 && ` ${unplaced} ${unplaced === 1 ? "has" : "have"} a job that isn't one of your positions. Pick a position to include them.`}</p>
-        {priced.length > 0 && <div className="row start"><button type="button" className="secondary" onClick={adopt}>Add {priced.length === 1 ? priced[0] : `these ${priced.length} jobs`} to my positions</button>{priced.length > 1 && <small>{priced.join(", ")}</small>}</div>}
+        <p className="note">Found {rows.length} {rows.length === 1 ? "person" : "people"}. Fix anything that looks off, then add them.{unplaced > 0 && ` ${unplaced} ${unplaced === 1 ? "has" : "have"} a job that's new here. Pick a position to include them.`}{unpaid > 0 && ` ${unpaid} ${unpaid === 1 ? "has" : "have"} no pay in the file. Add it here, or later on their file.`}</p>
+        {jobs.length > 0 && <div className="row start"><button type="button" className="secondary" onClick={adopt}>Include {jobs.length === 1 ? jobs[0] : `these ${jobs.length} jobs`}</button>{jobs.length > 1 && <small>{jobs.join(", ")}</small>}</div>}
         <ul className="review">
           {rows.map((r) => (
             <li key={r.key} className={r.include ? "" : "skip"}>
@@ -75,7 +75,7 @@ export function ImportTeam({ staff, claude, add, addPositions }: { staff: StaffM
               <input className="r-name" aria-label="Name" value={r.name} onChange={(e) => edit(r.key, { name: e.target.value })} />
               <select aria-label={`Position for ${r.name}`} value={r.roleId} onChange={(e) => {
                 const role = ROLES.find((x) => x.id === e.target.value);
-                edit(r.key, { roleId: e.target.value, include: !!role, rate: r.rate || (role ? String(role.defaultRateCents / 100) : "") });
+                edit(r.key, { roleId: e.target.value, include: !!role });
               }}>
                 <option value="">{r.job ? `Skip: ${r.job}` : "Pick a position"}</option>
                 {ROLES.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}

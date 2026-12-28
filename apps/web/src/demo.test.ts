@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { demoWeek, nightClosed, nightLeft, type Demo } from "./demo.js";
+import { byPosition, demoWeek, nightClosed, nightLeft,  type Demo } from "./demo.js";
 import { houseFor } from "./model.js";
 
 const week = "2026-12-21";
@@ -30,5 +30,34 @@ describe("closing a night", () => {
     expect(nightClosed(first, { done: lock }, night.date)).toBe(false);
     const done = { ...lock, ...Object.fromEntries(nightLeft(first, night.date).map((i) => [i.id, i.options[0]!.value])) };
     expect(nightClosed(demoWeek(week, nyc, { done }), { done }, night.date)).toBe(true);
+  });
+  it("takes a typed clock-out, including after midnight, and pays for it", () => {
+    const base = demoWeek(week, house("nyc"), {});
+    const issue = base.issues.find((i) => i.timeAfter)!;
+    const fixed = demoWeek(week, house("nyc"), { done: { [issue.id]: "0030" } });
+    const of = (d: typeof base) => d.people.find((p) => p.id === issue.personId)!;
+    expect(fixed.open.some((i) => i.id === issue.id)).toBe(false);
+    expect(of(fixed).worked - of(base).worked).toBe(90);
+  });
+  it("adds the positions up to the week, and averages 40 hours of tips", () => {
+    const d = demoWeek(week, house("nyc"), {});
+    const all = byPosition(d);
+    const sum = (f: (r: (typeof all)[number]) => number) => all.reduce((n, r) => n + f(r), 0);
+    expect(sum((r) => r.tipsCents)).toBe(d.nights.reduce((n, x) => n + x.cardCents + x.cashCents, 0));
+    expect(sum((r) => r.minutes)).toBe(d.workedMinutes);
+    expect(sum((r) => r.wagesCents)).toBe(d.people.reduce((n, p) => n + p.wagesCents, 0));
+    const host = all.find((r) => r.id === "host")!;
+    expect(host.fullTips / 40).toBeCloseTo(host.tipsCents / (host.minutes / 60));
+  });
+  it("keeps each person's own tips when the house doesn't pool", () => {
+    const d = demoWeek(week, house("nyc"), { direct: true });
+    for (const n of d.nights) expect(n.shares.reduce((s, x) => s + x.totalCents, 0)).toBe(n.cardCents + n.cashCents);
+    for (const x of d.nights.flatMap((n) => n.shares)) expect(x.totalCents > 0).toBe(["captain", "bartender", "somm"].includes(x.roleId));
+    // Moving Ana's checks back takes them from Theo and nobody else.
+    const ana = d.issues.find((i) => i.personId === "demo-ana")!;
+    const fixed = demoWeek(week, house("nyc"), { direct: true, done: { [ana.id]: "add" } });
+    const tips = (x: typeof d, id: string) => x.people.find((p) => p.id === id)!.tipsCents;
+    expect(tips(fixed, "demo-ana") - tips(d, "demo-ana")).toBe(tips(d, "demo-theo") - tips(fixed, "demo-theo"));
+    expect(tips(fixed, "demo-sam")).toBe(tips(d, "demo-sam"));
   });
 });
