@@ -245,7 +245,6 @@ table { width: 100%; border-collapse: separate; border-spacing: 0; }
 /* What to do next */
 .side { position: sticky; top: 84px; }
 .thinking { display: grid; gap: 12px; }
-.thinking.tucked { display: none; }
 .fix { padding: 20px; border-radius: 20px; background: var(--tint); display: grid; gap: 10px; justify-items: start; }
 .fix p { font-size: 15px; color: var(--dim); }
 .fix p b { color: var(--ink); display: block; font-size: 19px; line-height: 1.22; letter-spacing: -.015em; margin-bottom: 3px; }
@@ -430,8 +429,6 @@ textarea { font: inherit; font-weight: 400; font-size: 17px; color: inherit; wid
 @media (max-width: 1099px) {
   .split { grid-template-columns: minmax(0, 1fr); gap: 28px; }
   .side { position: static; order: -1; }
-  .thinking.tucked { display: grid; }
-  .thinking:not(:has(.fix)) { display: none !important; }
   .scrim { display: block; position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0 / .36); }
   .panel { position: fixed; z-index: 50; right: 20px; top: 20px; bottom: 20px; width: 420px; max-height: none; animation: slide .4s var(--ease); }
 }
@@ -553,10 +550,8 @@ main.narrow-in { max-width: 860px; margin-inline: auto; } .hero:has(+ .narrow-in
   .controls .plan select { padding: 0 4px 0 10px; font-size: 14px; }
   .locked .toast { bottom: auto; top: calc(14px + env(safe-area-inset-top)); }
   .thinking { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; margin-inline: -20px; padding: 0 20px 4px; gap: 10px; scrollbar-width: none; }
-  .thinking h2 { display: none; }
   .thinking .fix { flex: 0 0 min(300px, 84%); scroll-snap-align: center; grid-template-rows: auto 1fr; }
   .thinking .fix:last-child:nth-child(2) { flex-basis: 100%; }
-  .thinking.tucked { display: flex; }
   .panel, .over .panel { inset: auto 0 0; width: auto; max-height: 88vh; max-height: 88dvh; border-radius: 26px 26px 0 0; animation: sheet .4s var(--ease); }
   .panel-foot { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
   .panel-body { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
@@ -678,17 +673,18 @@ main.narrow-in { max-width: 860px; margin-inline: auto; } .hero:has(+ .narrow-in
 .pop { position: relative; } .drop { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; max-width: 240px; padding: 0 12px 0 16px; border: 1px solid var(--line); border-radius: 99px; background: #fff; color: var(--ink); font-size: 15px; font-weight: 600; white-space: nowrap; } .drop .icon { width: 16px; height: 16px; } .drop.on { border-color: var(--ink); }
 select.drop { appearance: none; -webkit-appearance: none; padding-right: 34px; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231d1d1f' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9.5l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center / 16px; } .add-to { margin: 6px 0 14px; }
 .pop-list { position: absolute; z-index: 25; top: calc(100% + 6px); left: 0; width: 250px; max-height: min(460px, 62dvh); overflow-y: auto; padding: 8px; border-radius: 18px; background: #fff; box-shadow: 0 0 0 1px var(--line), 0 24px 60px rgb(0 0 0 / .16); transform-origin: 20px 0; animation: menu-in .18s var(--ease); } .pop-list section + section { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
-.pop-list button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 38px; padding: 0 12px; border-radius: 10px; font-size: 15px; text-align: left; } .pop-list [aria-pressed="true"] { font-weight: 600; } .pop-list .icon { width: 18px; height: 18px; } @media (hover: hover) { .pop-list button:hover, .tucks button:hover { background: var(--tint); } } @media (pointer: coarse) { .pop-list button, .drop, .tucks button { min-height: 44px; } }
-.one-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; } .one-line .house-filter { margin: 0; flex-wrap: nowrap; } .one-line + .figures { margin-top: 18px; } .one-line + .figures b { font-size: 26px; }
-.tucks { display: flex; gap: 2px; margin-left: auto; } .tucks button { display: flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 99px; font-size: 15px; color: var(--dim); white-space: nowrap; } .tucks [aria-expanded="true"] { background: var(--tint); color: var(--ink); font-weight: 600; } .tucks i { margin-left: 6px; font-style: normal; } .tucks .bad { color: var(--hot); font-weight: 600; }
+.pop-list button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 38px; padding: 0 12px; border-radius: 10px; font-size: 15px; text-align: left; } .pop-list [aria-pressed="true"] { font-weight: 600; } .pop-list .icon { width: 18px; height: 18px; } @media (hover: hover) { .pop-list button:hover { background: var(--tint); } } @media (pointer: coarse) { .pop-list button, .drop { min-height: 44px; } }
+.one-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; } .one-line .house-filter { margin: 0; flex-wrap: nowrap; }
+.extra > * { padding: 0 9px !important; height: 34px; vertical-align: middle !important; text-align: left; font-size: 14px; color: var(--dim); border-top: 1px solid var(--line); } .extra > th { padding-left: 0 !important; } .extra th .fold { align-items: center; min-height: 34px; font-size: 14px !important; font-weight: 600; color: var(--ink) !important; } .extra .fold .icon { margin: 0; } .extra .bad, .extras small .bad { color: var(--hot); font-weight: 600; } .extra .event-mark { margin: 0; }
+.extra-body > td { padding: 4px 0 20px !important; } .extra-body .thinking { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); align-items: start; } .extra-body .figures, .extras .figures { margin: 6px 0 0; } .extra-body .figures { padding-left: 13px; } .extra-body .figures b { font-size: 26px; } .extras { margin-bottom: 14px; }
 .hero:has(.one-line) { padding-top: 14px; } .hero:has(.one-line) h1 { font-size: clamp(24px, 2.4vw, 32px); } .hero:has(.one-line) .due-line { margin: 0; font-size: 15px; } .hero:has(.one-line) .round { width: 40px; height: 40px; } .hero:has(.one-line) .weeknav { gap: 10px; flex-wrap: wrap; } .work-top { padding-top: 10px !important; } .work-top .part-sum { margin-bottom: 8px; }
 .who-when { display: flex; flex-wrap: wrap; gap: 0 7px; } .who-when time { font-size: 13px; font-weight: 400; line-height: 19px; opacity: .75; white-space: nowrap; }
 .fold { display: flex; align-items: flex-start; gap: 2px; margin-left: -4px; font: inherit; font-weight: inherit; text-align: left; } .fold .icon { flex: none; width: 15px; height: 15px; margin-top: 2px; color: var(--dim); } .grid thead .fold { font-size: 13px; color: var(--dim); } .grid tbody th small { padding-left: 13px; } .list h3 .fold { align-items: center; min-height: 44px; } .list h3 .fold .icon { width: 20px; height: 20px; margin: 0; }
 .folded > * { padding-block: 6px !important; vertical-align: middle !important; } .folded th small { display: none !important; } .tally { padding-left: 9px; font-size: 14px; color: var(--dim); } .tally.short { color: var(--hot); font-weight: 600; }
 .grid tbody th { padding-block: 12px 6px; } .grid td { padding-block: 6px; } .grid thead b { font-size: 24px; } .grid thead th { padding-bottom: 8px; vertical-align: top; } .grid .add { min-height: 20px; height: 20px; } .grid .chip { padding-block: 4px; min-height: 28px; }
 .event-mark { display: inline-block; margin: 3px 4px 0 0; padding: 2px 8px; border-radius: 7px; background: var(--ink); color: #fff; font-size: 12px; font-weight: 600; } .event-mark.bare { background: var(--hot-tint); color: var(--hot); }
-.todo-head { display: flex; align-items: center; justify-content: space-between; } .fix { position: relative; } .away { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: var(--dim); } .away .icon { width: 16px; height: 16px; } @media (hover: hover) { .away:hover { background: rgb(0 0 0 / .06); color: var(--ink); } } .fix .tag { padding-right: 36px; }
-@media (max-width: 819px) { .tucks { width: calc(100% + 40px); margin-inline: -20px; padding-inline: 16px; overflow-x: auto; scrollbar-width: none; } .tucks button { flex: none; padding: 0 12px; } .one-line { margin-top: 10px; } .one-line .drop { max-width: 170px; overflow: hidden; text-overflow: ellipsis; font-size: 14px; } .list section { padding: 6px 0; } .list h3 { align-items: center; margin-bottom: 2px; font-size: 18px; } .thinking .todo-head { display: none; } .hero:has(.one-line) .hero-actions .primary { padding-inline: 12px; } }
+.fix { position: relative; } .away { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: var(--dim); } .away .icon { width: 16px; height: 16px; } @media (hover: hover) { .away:hover { background: rgb(0 0 0 / .06); color: var(--ink); } } .fix .tag { padding-right: 36px; }
+@media (max-width: 819px) { .one-line { margin-top: 10px; } .one-line .drop { max-width: 170px; overflow: hidden; text-overflow: ellipsis; font-size: 14px; } .list section { padding: 6px 0; } .list h3 { align-items: center; margin-bottom: 2px; font-size: 18px; } .hero:has(.one-line) .hero-actions .primary { padding-inline: 12px; } }
 .fix button.away { width: 36px; margin: 0; } .split .grid .chip { padding-inline: 5px; font-size: 14px; } .split .who-when { gap: 0 5px; } .split .grid .who-when time { font-size: 12px; } .split .grid thead th, .split .tally { padding-left: 5px; } .split .grid :is(thead th:first-child) { padding-left: 0; }
 
 /* Mac: slim menu down the left that opens when the mouse rolls over it. It lies over the page, so nothing moves. */
@@ -703,3 +699,4 @@ select.drop { appearance: none; -webkit-appearance: none; padding-right: 34px; b
 @media (prefers-reduced-motion: reduce) { .rail, .rail * { transition: none !important; } }
 .rail-more .attn.dot { top: -4px; right: -5px; }
 .due .stepper { flex: none; } .due b > small.warn { display: block; margin: 0; font-weight: 400; }
+.extra td .attn { color: #fff; font-size: 12px; } .list .sales-day { padding: 6px 14px; border: 0; } .extras > section { padding: 0; } .extras h3 { margin: 0; } .extras > section > :not(h3) { margin-bottom: 14px; }

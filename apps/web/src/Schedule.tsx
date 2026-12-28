@@ -1,5 +1,5 @@
 import { ForecastPanel } from "./Forecast.js";
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { addDays, assign, dateOf, rankCandidates, templateCost, weekdayOf, workedMinutes, type AssignedShift, type Candidate, type LaborTemplate, type LocalDate, type ShiftPart, type StaffMember } from "@rpm/core";
 import { newId } from "./App.js";
 import {
@@ -17,7 +17,7 @@ import { byDay } from "./DayAhead.js";
 import { SalesDay, SalesRows, salesStrip, type Strip } from "./SalesStrip.js";
 import { project, type Sales } from "./sales.js";
 import { EVERYONE, SIDES, SIDE_NAMES, changeable, focusName, focused, inFocus, rolesOn, sideOf, type Focus, type Side } from "./sides.js";
-import { useTucked, type Tucked } from "./tucked.js";
+import { useTucked, type Part as Tuck, type Tucked } from "./tucked.js";
 import { Alert, Icon, Panel, Segmented, useMedia } from "./ui.js";
 
 export type Selection = { kind: "new"; daypartId: string; roleId: string; /** The private event they are for. */ event?: string } | { kind: "event"; id: string } | { kind: "shift"; id: string } | { kind: "set" };
@@ -53,7 +53,9 @@ interface Props {
   say: (text: string) => void;
 }
 
-interface Half { tucked: Tucked; eventsOpen: boolean; /** This week's projected sales, for whoever may see them. */ coming: number; strip: Strip | null; /** What is on screen. */ shown: Focus; /** What this person may change. */ changes: readonly Side[] }
+/** Something that folds away inside the schedule, in the same way as a position. */
+interface Extra { id: Tuck; name: string; open: boolean; /** What it says while folded. */ says: React.ReactNode; /** Shown across the whole width. Sales and events line up under the days instead. */ body?: React.ReactNode }
+interface Half { tucked: Tucked; extras: Extra[]; /** This week's projected sales, for whoever may see them. */ coming: number; strip: Strip | null; /** What is on screen. */ shown: Focus; /** What this person may change. */ changes: readonly Side[] }
 type Part = Props & Half;
 
 /** Each position's shifts, or each person's week with people listed under their position or their side of the house. */
@@ -78,7 +80,7 @@ export function Schedule(props: Props) {
     if (roleId && blocked(roleId)) return props.say(`You can look at ${SIDE_NAMES[sideOf(roleId)].toLowerCase()}, not change it`);
     props.select(s);
   };
-  const p: Part = { ...props, select, shown, changes, tucked, eventsOpen: !!tucked.open.events, strip: access.can("sales") && tucked.open.sales ? strip : null, coming: access.can("sales") ? project(props.sales, ctx.weekStart)?.cents ?? 0 : 0 };
+  const p: Part = { ...props, select, shown, changes, tucked, extras: [], strip: access.can("sales") && strip.lines.length ? strip : null, coming: access.can("sales") ? project(props.sales, ctx.weekStart)?.cents ?? 0 : 0 };
   /** The money for part of the house. Saving always uses the whole week. */
   const only = (f: Focus) => (focused(f) ? viewWeek(ctx.location, ctx.weekStart, { ...week, shifts: week.shifts.filter((s) => inFocus(s.roleId, f)) }, { ...ctx.template, lines: ctx.template.lines.filter((l) => inFocus(l.roleId, f)) }, ctx.staff, ctx.nearby, house.restHours, view.rooms) : view);
   /** The figures at the top always cover everything this person can see, so narrowing the list never hides that the week is over. */
@@ -100,8 +102,40 @@ export function Schedule(props: Props) {
   const noTeam = !ctx.staff.some((s) => s.active);
   // Someone just starting out needs the first step in front of them. After that it stays as they left it.
   const todoOpen = tucked.open.todo ?? (noTeam || view.noBudget || !named);
-  const todos = noTeam || view.noBudget ? 1 : fixesHere(p).filter((f) => !isAway(p, f.key)).length + (adviceHere(p)?.list.length && !isAway(p, "adjust") ? 1 : 0);
-  const tab = (id: "money" | "todo" | "sales" | "events", on: boolean, words: React.ReactNode) => <button type="button" aria-expanded={on} onClick={() => tucked.show(id, !on)}>{words}</button>;
+  const every = fixesHere(p);
+  const adjusts = !!adviceHere(p)?.list.length;
+  const todos = noTeam || view.noBudget ? 1 : every.filter((f) => !isAway(p, f.key)).length + (adjusts && !isAway(p, "adjust") ? 1 : 0);
+  const hidden = noTeam || view.noBudget ? 0 : every.length + (adjusts ? 1 : 0) - todos + view.accepted;
+  const figures = (
+    <div className="figures">
+      <div>
+        <span>Budget</span>
+        <b>{half.noBudget ? "Not set" : usd(half.budgetCents)}</b>
+        <small>{half.noBudget ? <a className="link" href="#budget">Create a budget</a> : p.twoPlans ? PLAN_NAMES[week.planId] : "Week"}</small>
+      </div>
+      <div>
+        <span>Scheduled</span>
+        <b>{usd(half.namedCents)}</b>
+        <small>{half.open.length ? `${usd(half.projectedCents)} when full` : "Full"}{p.coming > 0 && base.side === "all" && !view.noBudget ? `, ${((view.projectedCents / p.coming) * 100).toFixed(1)}% of sales` : ""}</small>
+      </div>
+      {!half.noBudget && <div className={gap < 0 ? "bad" : ""}>
+        <span>{gap < 0 ? "Over budget" : "Room left"}</span>
+        <b>{usd(Math.abs(gap))}</b>
+        <small>{half.open.length ? "When full" : "Week"}</small>
+      </div>}
+      {!half.noBudget && <div className="fillbar">
+        <span>Filled</span>
+        <b>{named} <i>of {half.slots}</i></b>
+        <div className="track" role="img" aria-label={`${pct}% filled`}><div style={{ width: `${pct}%` }} /></div>
+      </div>}
+    </div>
+  );
+  p.extras = [
+    { id: "todo", name: "To do", open: todoOpen, says: todos ? <Alert n={todos} /> : hidden ? `${hidden} hidden` : "Nothing to fix", body: <Thinking {...p} noTeam={noTeam} /> },
+    { id: "money", name: "Budget", open: !!tucked.open.money, says: half.noBudget ? "Not set" : <span className={gap < 0 ? "bad" : ""}>{usd(Math.abs(gap))} {gap < 0 ? "over" : "left"}</span>, body: figures },
+    ...(p.strip ? [{ id: "sales" as const, name: "Sales", open: !!tucked.open.sales, says: p.coming > 0 ? `${usd(p.coming)} projected` : "" }] : []),
+    ...(view.events.length || view.rooms.length ? [{ id: "events" as const, name: "Events", open: !!tucked.open.events, says: view.events.length || "None" }] : []),
+  ];
 
   const copy = () => {
     navigator.clipboard.writeText(scheduleText(view, house.untilCut, shown)).then(
@@ -138,46 +172,17 @@ export function Schedule(props: Props) {
             {p.twoPlans && <select className="drop" aria-label="Staff to this plan" value={week.planId} onChange={(e) => p.saveWeek(`Now on the ${PLAN_NAMES[e.target.value as PlanId].toLowerCase()}`, { planId: e.target.value as PlanId })}>
               {(Object.keys(PLAN_NAMES) as PlanId[]).map((id) => <option key={id} value={id}>{PLAN_NAMES[id]}</option>)}
             </select>}
-            <div className="tucks" role="group" aria-label="Show or hide">
-              {tab("todo", todoOpen, <>To do{todos > 0 && <Alert n={todos} />}</>)}
-              {tab("money", !!tucked.open.money, half.noBudget ? usd(half.namedCents) : <span className={gap < 0 ? "bad" : ""}>{usd(Math.abs(gap))} {gap < 0 ? "over" : "left"}</span>)}
-              {access.can("sales") && strip.lines.length > 0 && tab("sales", !!tucked.open.sales, "Sales")}
-              {(view.events.length > 0 || view.rooms.length > 0) && tab("events", p.eventsOpen, <>Events{view.events.length > 0 && <i>{view.events.length}</i>}</>)}
-            </div>
           </div>
-          {tucked.open.money && <div className="figures">
-            <div>
-              <span>Budget</span>
-              <b>{half.noBudget ? "Not set" : usd(half.budgetCents)}</b>
-              <small>{half.noBudget ? <a className="link" href="#budget">Create a budget</a> : p.twoPlans ? PLAN_NAMES[week.planId] : "Week"}</small>
-            </div>
-            <div>
-              <span>Scheduled</span>
-              <b>{usd(half.namedCents)}</b>
-              <small>{half.open.length ? `${usd(half.projectedCents)} when full` : "Full"}{p.coming > 0 && base.side === "all" && !view.noBudget ? `, ${((view.projectedCents / p.coming) * 100).toFixed(1)}% of sales` : ""}</small>
-            </div>
-            {!half.noBudget && <div className={gap < 0 ? "bad" : ""}>
-              <span>{gap < 0 ? "Over budget" : "Room left"}</span>
-              <b>{usd(Math.abs(gap))}</b>
-              <small>{half.open.length ? "When full" : "Week"}</small>
-            </div>}
-            {!half.noBudget && <div className="fillbar">
-              <span>Filled</span>
-              <b>{named} <i>of {half.slots}</i></b>
-              <div className="track" role="img" aria-label={`${pct}% filled`}><div style={{ width: `${pct}%` }} /></div>
-            </div>}
-          </div>}
         </div>
       </section>
 
-      <main className={`wrap work-top ${todoOpen || selection ? "split" : ""}`}>
+      <main className={`wrap work-top ${selection ? "split" : ""}`}>
         <div className="work">
           {part && <p className="part-sum"><b>{focusName(shown)}</b>{part.noBudget ? `${usd(part.namedCents)} scheduled` : <>{usd(part.namedCents)} of {usd(part.budgetCents)}<span>{part.week.shifts.length} of {part.slots} filled</span></>}</p>}
-          {!rolesOn(shown.side).length && !named ? <div className="card empty"><b>Nobody works {shown.side === "all" ? "here" : SIDE_NAMES[shown.side].toLowerCase()} yet.</b><p>Add {shown.side === "BOH" ? "a cook or a chef" : "someone"} on Team and their position shows up here.</p>{access.can("people") && <a className="secondary" href="#team">Go to Team</a>}</div> : p.by !== "shifts" ? <ByPerson {...p} /> : phone ? <DayView {...p} /> : <Grid {...p} />}
+          {!rolesOn(shown.side).length && !named ? <><Extras {...p} /><div className="card empty"><b>Nobody works {shown.side === "all" ? "here" : SIDE_NAMES[shown.side].toLowerCase()} yet.</b><p>Add {shown.side === "BOH" ? "a cook or a chef" : "someone"} on Team and their position shows up here.</p>{access.can("people") && <a className="secondary" href="#team">Go to Team</a>}</div></> : p.by !== "shifts" ? <ByPerson {...p} phone={phone} /> : phone ? <DayView {...p} /> : <Grid {...p} />}
         </div>
-        {(todoOpen || selection) && <aside className="side">
-          {selection?.kind === "set" ? <SetPanel {...p} /> : selection?.kind === "event" ? <EventPanel key={selection.id} {...p} id={selection.id} /> : selection ? <Picker key={selection.kind === "shift" ? selection.id : `${selection.daypartId}${selection.roleId}${selection.event ?? ""}`} {...p} selection={selection} /> : null}
-          {todoOpen && <Thinking {...p} noTeam={noTeam} hidden={!!selection} />}
+        {selection && <aside className="side">
+          {selection?.kind === "set" ? <SetPanel {...p} /> : selection?.kind === "event" ? <EventPanel key={selection.id} {...p} id={selection.id} /> : <Picker key={selection.kind === "shift" ? selection.id : `${selection.daypartId}${selection.roleId}${selection.event ?? ""}`} {...p} selection={selection} />}
         </aside>}
       </main>
       {forecast && <ForecastPanel sales={props.sales} week={ctx.weekStart} plan={ctx.template} sample={props.sampleSales} onClose={() => setForecast(false)} />}
@@ -244,12 +249,42 @@ function Cell({ view, roleId, day, selection, select, changes }: Part & { roleId
 /** A folded position: how many of how many. */
 const Tally = ({ c }: { c: { need: number; shifts: AssignedShift[]; open: unknown[] } }) => <span className={`tally ${c.open.length ? "short" : ""}`}>{c.need || c.shifts.length ? `${c.shifts.length}${c.open.length ? ` of ${c.shifts.length + c.open.length}` : ""}` : "–"}</span>;
 
-/** With events tucked away, a word on the day so nobody misses one. */
+/** With events folded, a word under the day so nobody misses one. */
 function EventMark({ view, select, day }: Pick<Part, "view" | "select" | "day">) {
   return <>{view.events.filter((e) => e.day === day).map((e) => {
     const bare = !staffOn(e, view.week.shifts).length;
     return <button key={e.id} type="button" className={`event-mark ${bare ? "bare" : ""}`} aria-label={`${e.name}, ${e.guests} guests${bare ? ", nobody yet" : ""}`} onClick={() => select({ kind: "event", id: e.id })}>Event</button>;
   })}</>;
+}
+
+const FoldExtra = ({ p, x }: { p: Part; x: Extra }) => <button type="button" className="fold" aria-expanded={x.open} onClick={() => p.tucked.show(x.id, !x.open)}><Icon name={x.open ? "down" : "right"} />{x.name}</button>;
+
+/** To-dos, budget, sales and events as rows of the schedule, folded until someone opens one. */
+function ExtraRows({ after = 0, only, ...p }: Part & { after?: number; only?: readonly Tuck[] }) {
+  return <>{p.extras.filter((x) => !only || only.includes(x.id)).map((x) => (
+    <Fragment key={x.id}>
+      <tr className="extra">
+        <th scope="row"><FoldExtra p={p} x={x} /></th>
+        {x.id === "events" && !x.open && p.view.events.length ? <>{DAY.map((d, i) => <td key={d}><EventMark {...p} day={i} /></td>)}{after > 0 && <td colSpan={after} />}</> : <td colSpan={DAY.length + after}>{!x.open && x.says}</td>}
+      </tr>
+      {x.open && (x.id === "sales" ? p.strip && <SalesRows strip={p.strip} after={after} /> : x.id === "events" ? <EventRow {...p} after={after} /> : <tr className="extra-body"><td colSpan={DAY.length + 1 + after}>{x.body}</td></tr>)}
+    </Fragment>
+  ))}</>;
+}
+
+/** The same list where there is no table to sit in, such as on an iPhone. */
+function Extras({ only, ...p }: Part & { only?: readonly Tuck[] }) {
+  const { view, day } = p;
+  return <div className="card list extras">{p.extras.filter((x) => !only || only.includes(x.id)).map((x) => (
+    <section key={x.id}>
+      <h3><FoldExtra p={p} x={x} />{!x.open && <small>{x.says}</small>}</h3>
+      {x.open && (x.id === "sales" ? p.strip && <SalesDay strip={p.strip} day={day} /> : x.id === "events" ? <>
+        {view.events.filter((e) => e.day === day).map((e) => <div className="event-day" key={e.id}><EventChip {...p} e={e} room /></div>)}
+        {view.places.filter((e) => e.day === day && !e.guests).map((e) => <div className="room-day" key={e.id}><b>{e.name}</b><RoomDay {...p} e={e} /></div>)}
+        {!view.places.some((e) => e.day === day) && <p className="note">Nothing on {DAY[day]}.</p>}
+      </> : x.body)}
+    </section>
+  ))}</div>;
 }
 
 function Grid(p: Part) {
@@ -258,14 +293,14 @@ function Grid(p: Part) {
   const dayCost = (d: number) => view.week.shifts.filter((s) => inFocus(s.roleId, p.shown) && weekdayOf(dateOf(s.start)) === d).length;
   const rows = rolesOn(p.shown.side).filter((r) => inFocus(r.id, p.shown));
   const folded = (id: string) => p.tucked.folded.includes(id);
-  const allFolded = rows.length > 0 && rows.every((r) => folded(r.id));
+  const allFolded = rows.every((r) => folded(r.id)) && !p.extras.some((x) => x.open);
   const fold = (id: string) => p.tucked.save({ folded: folded(id) ? p.tucked.folded.filter((x) => x !== id) : [...p.tucked.folded, id] });
   return (
     <div className="card scroll">
       <table className="grid">
         <thead>
           <tr>
-            <th scope="col"><button type="button" className="fold" aria-expanded={!allFolded} onClick={() => p.tucked.save({ folded: allFolded ? [] : rows.map((r) => r.id) })}><Icon name={allFolded ? "right" : "down"} />{allFolded ? "Open all" : "Fold all"}</button></th>
+            <th scope="col"><button type="button" className="fold" aria-expanded={!allFolded} onClick={() => p.tucked.save(allFolded ? { folded: [] } : { folded: rows.map((r) => r.id), open: { todo: false } })}><Icon name={allFolded ? "right" : "down"} />{allFolded ? "Open all" : "Fold all"}</button></th>
             {DAY.map((d, i) => {
               const open = view.open.filter((s) => inFocus(s.roleId, p.shown) && weekdayOf(dateOf(s.start)) === i).length;
               const have = dayCost(i);
@@ -274,13 +309,11 @@ function Grid(p: Part) {
                   <span>{d}</span>
                   <b>{+addDays(view.ctx.weekStart, i).slice(8)}</b>
                   <small>{open + have === 0 ? "Closed" : open ? `${open} open` : "Full"}</small>
-                  {!p.eventsOpen && <EventMark {...p} day={i} />}
                 </th>
               );
             })}
           </tr>
-          {p.eventsOpen && <EventRow {...p} />}
-          {p.strip && <SalesRows strip={p.strip} />}
+          <ExtraRows {...p} />
         </thead>
         <tbody>
           {rows.map((r) => {
@@ -322,9 +355,7 @@ function DayView(p: Part) {
           );
         })}
       </div>
-      {p.eventsOpen && view.events.filter((e) => e.day === day).map((e) => <div className="event-day" key={e.id}><EventChip {...p} e={e} room /></div>)}
-      {p.eventsOpen && view.places.filter((e) => e.day === day && !e.guests).map((e) => <div className="room-day" key={e.id}><b>{e.name}</b><RoomDay {...p} e={e} /></div>)}
-      {p.strip && <SalesDay strip={p.strip} day={day} />}
+      <Extras {...p} />
       <div className="card list">
         {rolesOn(p.shown.side).filter((r) => inFocus(r.id, p.shown)).map((r) => {
           const c = cell(r.id, day);
@@ -343,10 +374,11 @@ function DayView(p: Part) {
   );
 }
 
-function ByPerson({ view, selection, select, openCard, shown, strip, changes, by, eventsOpen }: Part) {
+function ByPerson({ phone, ...p }: Part & { phone: boolean }) {
+  const { view, selection, select, openCard, shown, by } = p;
   const seePay = useAccess().can("seePay");
   const people = view.ctx.staff.filter((s) => (s.active || view.minutes.has(s.id)) && (s.roles.some((r) => inFocus(r.roleId, shown)) || view.week.shifts.some((x) => x.employeeId === s.id && inFocus(x.roleId, shown))));
-  if (!people.length) return <div className="card empty">Nobody on the team yet.</div>;
+  if (!people.length) return <><Extras {...p} /><div className="card empty">Nobody on the team yet.</div></>;
   // Everyone is listed once, under the first of their positions that's on screen.
   const under = (s: StaffMember) => (s.roles.find((r) => inFocus(r.roleId, shown)) ?? s.roles[0])?.roleId ?? "";
   const order = rolesOn("all").map((r) => r.id);
@@ -354,13 +386,13 @@ function ByPerson({ view, selection, select, openCard, shown, strip, changes, by
   const key = (s: StaffMember) => (by === "side" ? SIDE_NAMES[sideOf(under(s))] : roleName(under(s)));
   const groups = [...new Set((by === "side" ? SIDES.map((x) => SIDE_NAMES[x]) : sorted.map(key)))].map((name) => ({ name, list: sorted.filter((s) => key(s) === name) })).filter((g) => g.list.length);
   const columns = DAY.length + (seePay ? 3 : 2);
+  // On an iPhone the table scrolls sideways, so what isn't by day sits above it.
   return (
-    <div className="card scroll">
+    <>{phone && <Extras {...p} only={["todo", "money"]} />}<div className="card scroll">
       <table className="people">
         <thead>
-          <tr><th scope="col">Name</th>{DAY.map((d, i) => <th key={d} scope="col">{d} {+addDays(view.ctx.weekStart, i).slice(8)}{!eventsOpen && <EventMark view={view} select={select} day={i} />}</th>)}<th scope="col" className="num">Hours</th>{seePay && <th scope="col" className="num">Cost</th>}</tr>
-          {eventsOpen && <EventRow view={view} selection={selection} select={select} changes={changes} after={seePay ? 2 : 1} />}
-          {strip && <SalesRows strip={strip} after={seePay ? 2 : 1} />}
+          <tr><th scope="col">Name</th>{DAY.map((d, i) => <th key={d} scope="col">{d} {+addDays(view.ctx.weekStart, i).slice(8)}</th>)}<th scope="col" className="num">Hours</th>{seePay && <th scope="col" className="num">Cost</th>}</tr>
+          <ExtraRows {...p} after={seePay ? 2 : 1} {...(phone ? { only: ["sales", "events"] as const } : {})} />
         </thead>
         {groups.map((g) => <tbody key={g.name}>
           <tr className="group"><th scope="rowgroup" colSpan={columns}>{g.name} <small>{g.list.length}</small></th></tr>
@@ -390,7 +422,7 @@ function ByPerson({ view, selection, select, openCard, shown, strip, changes, by
           })}
         </tbody>)}
       </table>
-    </div>
+    </div></>
   );
 }
 
@@ -648,7 +680,7 @@ function Adjust(p: Part & { hide: () => void }) {
   );
 }
 
-function Thinking({ view, previous, duplicate, saveWeek, fill, select, loadSample, noTeam, hidden, setBy, shown, changes, tucked, ...rest }: Part & { noTeam: boolean; hidden: boolean }) {
+function Thinking({ view, previous, duplicate, saveWeek, fill, select, loadSample, noTeam, setBy, shown, changes, tucked, ...rest }: Part & { noTeam: boolean }) {
   const seePay = useAccess().can("seePay");
   const { week, ctx } = view;
   const here = changeable(shown, changes);
@@ -722,8 +754,7 @@ function Thinking({ view, previous, duplicate, saveWeek, fill, select, loadSampl
   };
 
   return (
-    <section className={`thinking ${hidden ? "tucked" : ""}`} aria-label="What to do next">
-      <div className="todo-head"><h2>To do</h2><button type="button" className="link" onClick={() => tucked.show("todo", false)}>Hide</button></div>
+    <section className="thinking" aria-label="What to do next">
       {noTeam ? (
         <Card tone="info" tag="Start here" title="Add your team" action="Go to Team" onClick={() => (location.hash = "#team")} extra={<button className="link" onClick={loadSample}>Try it with sample people</button>} />
       ) : here === null ? (
