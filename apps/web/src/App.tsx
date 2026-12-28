@@ -23,6 +23,7 @@ import type { Act, Demo } from "./demo.js";
 import { Cases } from "./Cases.js";
 import { Hiring } from "./Hiring.js";
 import { Inbox, type RealItem } from "./Inbox.js";
+import { Menu } from "./Menu.js";
 import { Owner } from "./Owner.js";
 import { StaffApp } from "./StaffApp.js";
 import { Tonight } from "./Tonight.js";
@@ -304,6 +305,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
     <div className="app">
       {data.ready && stage !== "opening" && <header className="top">
         <div className="wrap bar">
+          {!stage && <Menu current={tab} startOver={() => setStartingOver(true)} />}
           <a className="brand" href="#home" aria-label="RPM, go to home">
             <b>RPM<i className="stop" /></b>
             {logo ? <img className={logo.onBlack ? "on-black" : ""} src={logo.src} alt={setup?.restaurant ?? "Your logo"} /> : setup && !stage && <small>{setup.restaurant}</small>}
@@ -359,12 +361,6 @@ export function App({ saved }: { saved: Partial<UiState> }) {
         <Home
           it={it} view={view} people={people.length} nextWeek={ui.weekStart}
           writeups={{ total: writeups.length, waiting: writeups.filter(waiting).length }}
-          fillWeek={() => { go("schedule"); fill(); }}
-          canCopy={week.status !== "set" && lastWeek.shifts.length > 0}
-          copyWeek={() => { go("schedule"); duplicate(); }}
-          startOver={() => setStartingOver(true)}
-          usePlan={!hasSecond ? null : () => { const planId = week.planId === "new" ? "current" : "new"; saveWeek(`Using the ${PLAN_NAMES[planId].toLowerCase()}`, { planId }); go("schedule"); }}
-          newWriteup={() => openWriteup({})}
         />
       ) : tab === "writeups" ? (
         <Writeups

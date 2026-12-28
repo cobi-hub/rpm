@@ -59,3 +59,4 @@ Requires written notice before employment and weekly recording of the allowance.
 - Which write-up reasons are acceptable in each state. The list in the app is a placeholder.
 - Whether both the manager and the employee must sign a write-up. The app asks for both, or a note that the employee declined.
 - What notice staff need before a tip pool changes.
+- Whether an offer has to say how many hours a person will get, and what happens if they get fewer. The sample offer shows about 32 a week.

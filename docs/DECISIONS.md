@@ -68,3 +68,10 @@ Cobi asked for the original wireframes to be worked into the app, with dummy inf
 - Hiring lists people by how far along they are. It never scores or ranks them.
 - First-day paperwork doesn't collect dates of birth, Social Security numbers, document numbers, tax forms or bank details until there is a secure place to keep them.
 - HR cases name who should and shouldn't see a case. That is not enforced until people have their own sign-ins.
+
+## Homepage menu and the new hire's iPad (Dec 27, 2026)
+
+- Cobi: the extra screens go in a menu at the top left, not stacked at the bottom of the homepage. The homepage keeps the voice button and four tiles.
+- Cobi: first-day paperwork opens on an iPad for the new hire, not on the manager's dashboard. The new hire's side shows no menus or notices from ours. The manager's own part, looking at the I-9 documents, stays on the dashboard.
+- Until new hires have their own way in, a Mac shows that screen drawn as an iPad, and an iPad shows it full screen. It is not locked: anyone holding it can go back to the dashboard.
+- Continue is never greyed out in the paperwork. It says what is missing instead.
