@@ -19,6 +19,7 @@ export interface Actions {
   openFile: ((id: string) => void) | null;
   /** null until setup is finished. */
   fillWeek: (() => string) | null;
+  copyWeek: (() => string) | null;
   fillCompany: ((d: Partial<CompanyDraft>) => void) | null;
   /** What Claude is told about the restaurant right now. */
   facts: () => string;
@@ -156,6 +157,7 @@ export function useAssistant(claude: Claude | null, actions: Actions): Assistant
             now.current.openPerson({ name: str(i["name"], 80), roles: role ? { [role.id]: String(rate > 0 ? rate : role.defaultRateCents / 100) } : {} });
             return "The form is open and waiting for the manager to press Save.";
           }),
+          tool("duplicate_last_week", "Copy last week's schedule into the week being viewed, replacing any names already there. The manager can undo it.", {}, () => now.current.copyWeek?.() ?? "Not possible yet."),
           tool("fill_schedule", "Fill the open shifts in the week being viewed, without overtime. The manager can undo it.", {}, () => now.current.fillWeek?.() ?? "Not possible yet."),
         ];
     const ctl = new AbortController();

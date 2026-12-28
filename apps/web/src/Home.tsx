@@ -33,7 +33,7 @@ export function Home({ it, view, people, writeups, canCopy, copyWeek, fillWeek, 
           {people > 0 ? (
             <>
               <button onClick={fillWeek} disabled={!open || view.week.status === "set"}>Fill the week for me</button>
-              {canCopy && <button onClick={copyWeek}>Copy last week</button>}
+              {canCopy && <button onClick={copyWeek}>Duplicate last week</button>}
               {usePlan && <button onClick={usePlan} disabled={view.week.status === "set"}>Try the {view.week.planId === "new" ? "current" : "new"} staffing plan</button>}
             </>
           ) : <a href="#import">Import your team</a>}

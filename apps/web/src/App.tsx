@@ -198,6 +198,21 @@ export function App({ saved }: { saved: Partial<UiState> }) {
     saveWeek(text, { shifts: r.shifts });
     return text;
   };
+  const lastWeek = weekOf(addDays(ui.weekStart, -7));
+  /** Puts last week's names on the same days, in place of anything already here. */
+  const duplicate = (): string => {
+    const none = (text: string) => {
+      setToast({ text, undoable: false });
+      return text;
+    };
+    if (week.status === "set") return none("That week is already set. Reopen it first.");
+    const next = carryOver(lastWeek, staff, newId);
+    if (!next.length) return none("Nobody was scheduled last week, so there's nothing to duplicate.");
+    const left = lastWeek.shifts.length - next.length;
+    const text = `Duplicated last week, ${next.length} ${next.length === 1 ? "shift" : "shifts"}${left ? `. ${left} belonged to people who left` : ""}`;
+    saveWeek(text, { shifts: next });
+    return text;
+  };
   const saveCompany = (s: Omit<Setup, "step">, c: Company) => {
     data.save("company/main", { ...c });
     data.save("setup/main", { ...s, step: setup?.step ?? "team" });
@@ -243,6 +258,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
       setTimeout(() => patch({ draft: { ...BLANK_PERSON, ...d } }), 60);
     },
     openFile: !stage ? (id) => { location.hash = `#team/${id}`; } : null,
+    copyWeek: !stage ? () => { go("schedule"); return duplicate(); } : null,
     fillWeek: !stage ? () => { go("schedule"); return fill(); } : null,
     fillCompany: stage === "details" ? (d) => setUi((u) => ({ ...u, company: { ...(u.company ?? companyDraft(setup, company)), ...d } })) : null,
     facts,
@@ -317,8 +333,8 @@ export function App({ saved }: { saved: Partial<UiState> }) {
           it={it} view={view} people={people.length} nextWeek={ui.weekStart}
           writeups={{ total: writeups.length, waiting: writeups.filter((w) => !w.given).length }}
           fillWeek={() => { go("schedule"); fill(); }}
-          canCopy={week.status !== "set" && !week.shifts.length && weekOf(addDays(ui.weekStart, -7)).shifts.length > 0}
-          copyWeek={() => { saveWeek("Last week copied", { shifts: carryOver(weekOf(addDays(ui.weekStart, -7)), staff, newId) }); go("schedule"); }}
+          canCopy={week.status !== "set" && lastWeek.shifts.length > 0}
+          copyWeek={() => { go("schedule"); duplicate(); }}
           startOver={() => setStartingOver(true)}
           usePlan={!hasSecond ? null : () => { const planId = week.planId === "new" ? "current" : "new"; saveWeek(`Using the ${PLAN_NAMES[planId].toLowerCase()}`, { planId }); go("schedule"); }}
           newWriteup={() => openWriteup({})}
@@ -373,7 +389,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
           twoPlans={hasSecond} openCard={setCard}
           view={view} by={ui.by} setBy={(by) => patch({ by })} day={ui.day} setDay={(day) => patch({ day })}
           goTo={(weekStart) => { patch({ weekStart }); setSelection(null); }}
-          previous={weekOf(addDays(ui.weekStart, -7))}
+          previous={lastWeek} duplicate={duplicate}
           selection={selection} select={setSelection}
           saveWeek={saveWeek}
           setWeek={() => { saveWeek("Schedule set", { status: "set", budget: template }); setSelection(null); }}

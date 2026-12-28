@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { addDays, assign, dateOf, rankCandidates, weekdayOf, workedMinutes, type AssignedShift, type Candidate, type Daypart, type LocalDate, type ShiftPart } from "@rpm/core";
 import { newId } from "./App.js";
 import {
-  DAY, PART_NAMES, PLAN_NAMES, ROLES, carryOver, clock, dayDate, hrs, partTimes, roleName, scheduleText, shiftTimes, shortDate, span, usd,
+  DAY, PART_NAMES, PLAN_NAMES, ROLES, clock, dayDate, hrs, partTimes, roleName, scheduleText, shiftTimes, shortDate, span, usd,
   type Fix, type PlanId, type Week, type WeekView,
 } from "./model.js";
 import { Icon, Panel, Segmented, useMedia } from "./ui.js";
@@ -20,6 +20,7 @@ interface Props {
   setDay: (d: number) => void;
   goTo: (weekStart: LocalDate) => void;
   previous: Week;
+  duplicate: () => void;
   selection: Selection | null;
   select: (s: Selection | null) => void;
   saveWeek: (label: string, next: Partial<Week>) => void;
@@ -416,14 +417,10 @@ function SetPanel({ view, select, setWeek }: Props) {
   );
 }
 
-function Thinking({ view, previous, saveWeek, fill, select, loadSample, noTeam, hidden, setBy }: Props & { noTeam: boolean; hidden: boolean }) {
+function Thinking({ view, previous, duplicate, saveWeek, fill, select, loadSample, noTeam, hidden, setBy }: Props & { noTeam: boolean; hidden: boolean }) {
   const { week, ctx, fixes } = view;
   const shifts = week.shifts;
   const open = (id: string) => select({ kind: "shift", id });
-  const carry = () => {
-    const next = carryOver(previous, ctx.staff, newId);
-    saveWeek(`${next.length} shifts copied from last week`, { shifts: next });
-  };
 
   const card = (f: Fix) => {
     switch (f.kind) {
@@ -452,6 +449,9 @@ function Thinking({ view, previous, saveWeek, fill, select, loadSample, noTeam, 
           <Card key={f.key} tone="info" tag="Open slots" title={`${f.count} ${f.count === 1 ? "slot needs" : "slots need"} a name.`}
             body={f.byRole.map((r) => `${r.count} ${roleName(r.roleId).toLowerCase()}`).join(", ") + (f.fillable ? "." : ". Nobody trained is free without overtime. Tap a slot to choose someone anyway.")}
             {...(f.fillable ? { action: "Fill with no overtime", onClick: fill } : {})}
+            extra={week.status === "draft" && (previous.shifts.length
+              ? <button className="secondary" onClick={duplicate}>Duplicate last week</button>
+              : <><button className="secondary" disabled>Duplicate last week</button><small>Nobody was scheduled last week.</small></>)}
           />
         );
     }
@@ -466,7 +466,6 @@ function Thinking({ view, previous, saveWeek, fill, select, loadSample, noTeam, 
         <Card tone="info" tag="Next" title="Say how many people each day needs." body="Then the open shifts appear here, ready to fill." action="Create a budget" onClick={() => (location.hash = "#budget")} />
       ) : (
         <>
-          {!shifts.length && previous.shifts.length > 0 && <Card tone="info" tag="Head start" title="Start from last week's names." body={`Copies ${previous.shifts.length} shifts to the same days.`} action="Copy last week" onClick={carry} />}
           {fixes.map(card)}
           {!fixes.length && <Card tone="good" tag="Ready" title="Every slot has a name, inside budget, with no overtime." {...(week.status === "draft" ? { action: "Set schedule", onClick: () => select({ kind: "set" }) } : {})} />}
         </>

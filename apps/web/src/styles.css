@@ -478,7 +478,7 @@ textarea { font: inherit; font-weight: 400; font-size: 17px; color: inherit; wid
   .locked .toast { bottom: auto; top: calc(14px + env(safe-area-inset-top)); }
   .thinking { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; margin-inline: -20px; padding: 0 20px 4px; gap: 10px; scrollbar-width: none; }
   .thinking h2 { display: none; }
-  .thinking .fix { flex: 0 0 min(300px, 84%); scroll-snap-align: center; grid-template-rows: auto 1fr auto; }
+  .thinking .fix { flex: 0 0 min(300px, 84%); scroll-snap-align: center; grid-template-rows: auto 1fr; }
   .thinking .fix:last-child:nth-child(2) { flex-basis: 100%; }
   .thinking.tucked { display: flex; }
   .panel, .over .panel { inset: auto 0 0; width: auto; max-height: 88vh; max-height: 88dvh; border-radius: 26px 26px 0 0; animation: sheet .4s var(--ease); }

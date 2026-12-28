@@ -43,3 +43,4 @@
 - The budget prices each position at the average pay of the active people who hold it, and at the position's own rate until someone does.
 - Openers and closers are part of the schedule, not the budget. An opener or closer works the usual hours an hour earlier or later, or copies the times already used that week.
 - A budget headcount far above the rest of its row (more than double, and at least 4 more) flashes red and asks before it saves (`odd.ts`).
+- "Duplicate last week" sits beside "Fill with no overtime" on the schedule. It replaces any names already in the week and can be undone. Also on Home and by voice.
