@@ -4,6 +4,7 @@ import { DAY, PLAN_NAMES, WORKBOOK, clock, dayDate, mondayOf, localToday, roleNa
 import { Avatar, type PersonFile } from "./Person.js";
 import { BLANK_BUDGET, fitTemplate, hasLunch, isBlank, openShifts, withLunch, withoutLunch } from "./positions.js";
 import { HISTORY, holidaysIn, project, timeOfYear, type HistoryId, type Sales } from "./sales.js";
+import { money, rateOf } from "./Team.js";
 import { Icon, Panel, Segmented } from "./ui.js";
 
 /** Types freely, saves when you leave the box or press return. Anything that isn't a sensible number goes back. */
@@ -86,7 +87,7 @@ export function Budget({ planId, setPlanId, plan, hasSecond, weekStart, staff, o
                     const o = other ? other.lines.find((x) => x.roleId === l.roleId)?.headcount[d.id] ?? 0 : n;
                     return <td key={d.id}><NumberBox value={n} max={40} tone={d.hours === 0 || (!n && !o) ? "faint" : n > o ? "up" : n < o ? "down" : ""} label={`${roleName(l.roleId)}, ${d.label}`} onSave={(v) => heads(l.roleId, [d.id], v, d.label)} /></td>;
                   })}
-                  <td className="num"><b>{usd(cost.byRole[l.roleId] ?? 0)}</b><small>${l.rateCents / 100} an hour</small></td>
+                  <td className="num"><b>{usd(cost.byRole[l.roleId] ?? 0)}</b><small>{holds(l.roleId).length ? "avg. " : ""}${money(l.rateCents)} an hour</small></td>
                 </tr>
               ))}
               <tr className="sub"><th scope="row">Hours per shift</th><td className="every"><NumberBox value={shared(t.dayparts.map((d) => d.hours))} max={16} decimals hint="–" label="Hours per shift, every day" onSave={(n) => hours(all, n, "Every day")} /></td>{t.dayparts.map((d) => <td key={d.id}><NumberBox value={d.hours} max={16} decimals label={`Hours per shift, ${d.label}`} onSave={(n) => hours([d.id], n, d.label)} /></td>)}<td /></tr>
@@ -104,12 +105,12 @@ export function Budget({ planId, setPlanId, plan, hasSecond, weekStart, staff, o
           {hasSecond && <button className="link" onClick={() => { remove("new"); setPlanId("current"); }}>Remove the new plan</button>}
           {!blank && <button className="link" onClick={() => save(id, fitTemplate(BLANK_BUDGET), "Budget cleared")}>Clear and start again</button>}
         </div>
-        <p className="note">Hourly wages only. Salaries, taxes and benefits sit outside this total.</p>
+        <p className="note">Each position uses the average pay of the people who hold it. Hourly wages only. Salaries, taxes and benefits sit outside this total.</p>
       </main>
       {who && (
         <div className="over"><Panel title={roleName(who)} sub={`${holds(who).length} on the team`} onClose={() => setWho(null)}>
           {holds(who).length ? <ul className="picks">{holds(who).map((p) => (
-            <li key={p.id}><button className="pick" onClick={() => { setWho(null); openCard(p.id); }}><Avatar p={p as PersonFile} /><span className="who"><b>{p.name}</b><small>{p.availableDays.length === 7 ? "Every day" : p.availableDays.map((d) => DAY[d]).join(", ")}</small></span><Icon name="right" /></button></li>
+            <li key={p.id}><button className="pick" onClick={() => { setWho(null); openCard(p.id); }}><Avatar p={p as PersonFile} /><span className="who"><b>{p.name}</b><small>${money(rateOf(p.roles.find((r) => r.roleId === who)!))} an hour, {p.availableDays.length === 7 ? "every day" : p.availableDays.map((d) => DAY[d]).join(", ")}</small></span><Icon name="right" /></button></li>
           ))}</ul> : <p className="note">Nobody has this position yet. <a href="#team">Add someone on Team</a>.</p>}
         </Panel></div>
       )}

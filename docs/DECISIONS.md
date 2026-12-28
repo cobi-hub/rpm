@@ -40,3 +40,4 @@
 - The file does not show which days someone can work: it took too much room and changes often. It stays on the quick card, the Team list and Edit.
 - "Equipment" is "Loaned company property", grouped as Computers, Uniform, Keys and Equipment.
 - Everyone has a drawn stand-in (`faces.png`, made from the Notionists set by Zoish, CC0) until a real photo is added.
+- The budget prices each position at the average pay of the active people who hold it, and at the position's own rate until someone does.

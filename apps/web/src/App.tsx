@@ -18,7 +18,7 @@ import { host, useData, type Doc } from "./store.js";
 import { BLANK_PERSON, PersonForm, Team, draftOf, type PersonDraft } from "./Team.js";
 import { Person, PersonCard, withPayHistory, type PersonFile } from "./Person.js";
 import { PositionsForm, toRows, type PositionRow } from "./Positions.js";
-import { BLANK_BUDGET, DEFAULT_POSITIONS, fitTemplate, openShifts, setPositions, type Position } from "./positions.js";
+import { BLANK_BUDGET, DEFAULT_POSITIONS, averageRates, fitTemplate, openShifts, setPositions, type Position } from "./positions.js";
 import { NO_SALES, project, type Sales } from "./sales.js";
 import { Opening } from "./Opening.js";
 import { Icon, Panel } from "./ui.js";
@@ -109,7 +109,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
   setPositions(positions ?? DEFAULT_POSITIONS);
   const planDoc = (id: PlanId) => data.docs["plans"]?.[`${HOUSE_ID}_${id}`] as unknown as LaborTemplate | undefined;
   const hasSecond = !!planDoc("new");
-  const plan = useCallback((id: PlanId): LaborTemplate => fitTemplate(planDoc(id) ?? planDoc("current") ?? BLANK_BUDGET), [data.docs, positions]);
+  const plan = useCallback((id: PlanId): LaborTemplate => fitTemplate(planDoc(id) ?? planDoc("current") ?? BLANK_BUDGET, averageRates(staff)), [data.docs, positions, staff]);
   const sales = (data.docs["company"]?.["sales"] as unknown as Sales | undefined) ?? NO_SALES;
   const weekOf = useCallback((start: LocalDate): Week => (data.docs["weeks"]?.[`${HOUSE_ID}_${start}`] as unknown as Week) ?? EMPTY_WEEK, [data.docs]);
   const setup = data.docs["setup"]?.["main"] as unknown as Setup | undefined;

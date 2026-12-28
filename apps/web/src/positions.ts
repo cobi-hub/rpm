@@ -1,4 +1,4 @@
-import { foHRoles, type LaborTemplate, type Role } from "@rpm/core";
+import { foHRoles, type LaborTemplate, type Role, type StaffMember } from "@rpm/core";
 
 /** A job at this restaurant, under the name this restaurant uses for it. */
 export interface Position {
@@ -91,10 +91,23 @@ export function matchRole(job: string): string {
   return hit?.[1].find((id) => ROLES.some((r) => r.id === id)) ?? "";
 }
 
-/** A budget always covers exactly this restaurant's positions, at the rates set for them. */
-export const fitTemplate = (t: LaborTemplate): LaborTemplate => ({
+/** What the people in each position make on average. Positions nobody holds are left out. */
+export function averageRates(staff: readonly StaffMember[]): ReadonlyMap<string, number> {
+  const rates = new Map<string, number[]>();
+  for (const p of staff) {
+    if (!p.active) continue;
+    for (const r of p.roles) {
+      const cents = r.rateCents ?? ROLES.find((x) => x.id === r.roleId)?.defaultRateCents;
+      if (cents) rates.set(r.roleId, [...(rates.get(r.roleId) ?? []), cents]);
+    }
+  }
+  return new Map([...rates].map(([id, list]) => [id, Math.round(list.reduce((a, b) => a + b, 0) / list.length)]));
+}
+
+/** A budget always covers exactly this restaurant's positions, at average pay, or the position's own rate until someone holds it. */
+export const fitTemplate = (t: LaborTemplate, averages?: ReadonlyMap<string, number>): LaborTemplate => ({
   ...t,
-  lines: ROLES.map((r) => ({ roleId: r.id, rateCents: r.defaultRateCents, headcount: t.lines.find((l) => l.roleId === r.id)?.headcount ?? {} })),
+  lines: ROLES.map((r) => ({ roleId: r.id, rateCents: averages?.get(r.id) ?? r.defaultRateCents, headcount: t.lines.find((l) => l.roleId === r.id)?.headcount ?? {} })),
 });
 
 /** Seven dinners and nobody on them yet. */

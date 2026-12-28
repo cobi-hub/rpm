@@ -1,7 +1,7 @@
 import { templateCost } from "@rpm/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { BLANK_BUDGET, DEFAULT_POSITIONS, ROLES, WORKBOOK } from "./model.js";
-import { ALL_ROLES, fitTemplate, hasLunch, isBlank, matchRole, openShifts, roleName, setPositions, withLunch, withoutLunch, type Position } from "./positions.js";
+import { ALL_ROLES, fitTemplate, hasLunch, isBlank, matchRole, averageRates, openShifts, roleName, setPositions, withLunch, withoutLunch, type Position } from "./positions.js";
 
 const own: Position[] = [
   { id: "server", name: "Front Waiter", rateCents: 1700, tipped: true },
@@ -27,6 +27,13 @@ describe("a restaurant's own positions", () => {
     const t = fitTemplate(WORKBOOK.current);
     expect(t.lines.map((l) => [l.roleId, l.rateCents])).toEqual([["server", 1700], ["x1", 2600]]);
     expect(isBlank(t)).toBe(true);
+  });
+  it("budgets a position at the average pay of the people in it", () => {
+    const person = (id: string, active: boolean, rateCents?: number) => ({ id, name: id, active, maxWeeklyHours: 40, availableDays: [], roles: [{ roleId: "captain", ...(rateCents ? { rateCents } : {}) }] });
+    // One at the position's own $21, one at $24, and one who has left.
+    const t = fitTemplate(BLANK_BUDGET, averageRates([person("a", true), person("b", true, 2400), person("c", false, 9000)]));
+    expect(t.lines.find((l) => l.roleId === "captain")?.rateCents).toBe(2250);
+    expect(t.lines.find((l) => l.roleId === "host")?.rateCents).toBe(3000);
   });
   it("costs the same without the empty daytime shifts", () => {
     expect(templateCost(openShifts(fitTemplate(WORKBOOK.current))).hourlyCents).toBe(1_600_800);
