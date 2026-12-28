@@ -160,3 +160,10 @@ From Cobi on a call unless marked as ours.
 - Schedule uses shorthand: SWLY, Projected, Booked, "Sample". Cards say who, what and when. The explanation is under Details. At most four cards show until "Show more".
 - Dining rooms are added in setup or Company details. A room flagged "Schedule staff for it" gets its own line under the days, and someone can be put in it any day. They are extra to the budgeted slots.
 - Private events are samples in the first flagged room. An event with nobody on it gives a heads-up that never blocks the schedule.
+
+## Labor target and suggested changes (Dec 28)
+
+- Budget has a labor target: hourly staff cost as a percent of projected sales. It starts at 30% (our starting number, not Cobi's), the restaurant changes it, and 0 turns it off.
+- Suggested changes live on Schedule, as Cobi asked, not on Budget. They show when the week is over the target, or projected 10% or more slower or busier than the last four weeks.
+- Each one changes one position by one person on one day. "Do it" changes that week only (`Week.changes`), never the usual budget. If every spot is taken, the person with the most hours comes off, and the card names them first. "Skip" hides it for the week.
+- Nobody's last person is ever cut, and at most eight show.

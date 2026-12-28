@@ -67,6 +67,8 @@ export interface Week {
   okayed?: string[];
   /** Sides whose manager says they are done. Changing that side takes it back. */
   ready?: Side[];
+  /** How this week differs from the budget: "daypart|position" to more or fewer people. */
+  changes?: Record<string, number>;
   /** Past the house limits and waiting for a yes: what it goes past. */
   asked?: string;
 }

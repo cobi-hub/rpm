@@ -34,6 +34,7 @@ import { Tonight } from "./Tonight.js";
 import { Payday } from "./Payday.js";
 import { lastFullWeek, withSample } from "./pos.js";
 import { Practices } from "./Practices.js";
+import { applyChanges } from "./adjust.js";
 import { staffOn, type Room } from "./events.js";
 import { KITCHEN, KITCHEN_TEAM, withKitchen } from "./kitchen.js";
 import { NO_SALES, project, type Sales } from "./sales.js";
@@ -173,7 +174,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
   useEffect(() => { if (data.ready && !stage) rememberVisit(); }, [data.ready, stage]);
   const writeups = useMemo(() => (Object.values(data.docs["writeups"] ?? {}) as unknown as Writeup[]).sort((a, b) => b.date.localeCompare(a.date)), [data.docs]);
   const week = weekOf(ui.weekStart);
-  const template = week.status === "set" && week.budget ? week.budget : plan(week.planId);
+  const template = week.status === "set" && week.budget ? week.budget : applyChanges(plan(week.planId), week.changes);
   const nearby = useMemo(() => [-7, 7].flatMap((d) => weekOf(addDays(ui.weekStart, d)).shifts), [weekOf, ui.weekStart]);
   const view = useMemo(() => viewWeek(house, ui.weekStart, week, template, staff, nearby, ways.restHours, rooms), [house, ui.weekStart, week, template, staff, nearby, positions, ways.restHours, rooms]);
 
@@ -470,7 +471,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
         />
       ) : (
         <Schedule
-          twoPlans={hasSecond} openCard={setCard} sales={sales}
+          twoPlans={hasSecond} openCard={setCard} sales={sales} usual={plan(week.planId)}
           view={view} by={ui.by} setBy={(by) => patch({ by })} day={ui.day} setDay={(day) => patch({ day })}
           goTo={(weekStart) => { patch({ weekStart }); setSelection(null); }}
           previous={lastWeek} duplicate={duplicate} key={`${level}${side}`}

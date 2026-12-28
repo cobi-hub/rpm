@@ -15,10 +15,12 @@ const count = (n: number) => `${n.toLocaleString("en-US")} covers`;
 export function salesLines(sales: Sales, week: LocalDate): Line[] {
   const next = project(sales, week);
   if (!next) return [];
-  const before = lastYear(sales, week) ?? Math.round((next.cents * 0.95) / 10_000) * 10_000;
+  // What the manager expects this year doesn't change what last year did.
+  const usual = next.cents / (1 + next.adjust / 100);
+  const before = lastYear(sales, week) ?? Math.round((usual * 0.95) / 10_000) * 10_000;
   return [
-    { name: "SWLY", cents: byDay(before), covers: coversByDay(before / next.cents) },
-    { name: "Projected", cents: byDay(next.cents), covers: coversByDay(1) },
+    { name: "SWLY", cents: byDay(before), covers: coversByDay(before / usual) },
+    { name: "Projected", cents: byDay(next.cents), covers: coversByDay(next.cents / usual) },
   ];
 }
 

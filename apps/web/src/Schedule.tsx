@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { addDays, assign, dateOf, rankCandidates, weekdayOf, workedMinutes, type AssignedShift, type Candidate, type LocalDate, type ShiftPart } from "@rpm/core";
+import { addDays, assign, dateOf, rankCandidates, templateCost, weekdayOf, workedMinutes, type AssignedShift, type Candidate, type LaborTemplate, type LocalDate, type ShiftPart } from "@rpm/core";
 import { newId } from "./App.js";
 import {
   DAY, PART_NAMES, PLAN_NAMES, clock, endOf, fixRoles, localToday, viewWeek, dayDate, hrs, partTimes, roleName, scheduleText, shiftTimes, shortDate, span, usd, watchText,
@@ -11,8 +11,10 @@ import { useHouse } from "./HouseRules.js";
 import { couldMove, staffOn, staffTimes, type PrivateEvent } from "./events.js";
 import { dueOut, pastLimits } from "./houserules.js";
 import { HouseFilter } from "./HouseFilter.js";
+import { advise, pace, targetOf, type Suggestion } from "./adjust.js";
+import { byDay } from "./DayAhead.js";
 import { SalesDay, SalesRows, useSalesStrip, type Strip } from "./SalesStrip.js";
-import type { Sales } from "./sales.js";
+import { project, type Sales } from "./sales.js";
 import { EVERYONE, SIDES, SIDE_NAMES, changeable, focusName, focused, inFocus, rolesOn, sideOf, type Focus, type Side } from "./sides.js";
 import { Icon, Panel, Segmented, useMedia } from "./ui.js";
 
@@ -21,6 +23,8 @@ export type Selection = { kind: "new"; daypartId: string; roleId: string; /** Th
 interface Props {
   view: WeekView;
   sales: Sales;
+  /** The budget this week starts from, before its own changes. */
+  usual: LaborTemplate;
   /** There is a second budget to compare with. */
   twoPlans: boolean;
   openCard: (personId: string) => void;
@@ -43,7 +47,7 @@ interface Props {
   say: (text: string) => void;
 }
 
-interface Half { strip: Strip | null; /** What is on screen. */ shown: Focus; /** What this person may change. */ changes: readonly Side[] }
+interface Half { /** This week's projected sales, for whoever may see them. */ coming: number; strip: Strip | null; /** What is on screen. */ shown: Focus; /** What this person may change. */ changes: readonly Side[] }
 type Part = Props & Half;
 
 export function Schedule(props: Props) {
@@ -62,7 +66,7 @@ export function Schedule(props: Props) {
     if (roleId && blocked(roleId)) return props.say(`You can look at ${SIDE_NAMES[sideOf(roleId)].toLowerCase()}, not change it`);
     props.select(s);
   };
-  const p: Part = { ...props, select, shown, changes, strip: access.can("sales") ? strip : null };
+  const p: Part = { ...props, select, shown, changes, strip: access.can("sales") ? strip : null, coming: access.can("sales") ? project(props.sales, ctx.weekStart)?.cents ?? 0 : 0 };
   /** The money for part of the house. Saving always uses the whole week. */
   const only = (f: Focus) => (focused(f) ? viewWeek(ctx.location, ctx.weekStart, { ...week, shifts: week.shifts.filter((s) => inFocus(s.roleId, f)) }, { ...ctx.template, lines: ctx.template.lines.filter((l) => inFocus(l.roleId, f)) }, ctx.staff, ctx.nearby, house.restHours, view.rooms) : view);
   /** The figures at the top always cover everything this person can see, so narrowing the list never hides that the week is over. */
@@ -120,7 +124,7 @@ export function Schedule(props: Props) {
             <div>
               <span>Scheduled</span>
               <b>{usd(half.namedCents)}</b>
-              <small>{half.open.length ? `${usd(half.projectedCents)} when full` : "Full"}</small>
+              <small>{half.open.length ? `${usd(half.projectedCents)} when full` : "Full"}{p.coming > 0 && base.side === "all" && !view.noBudget ? `, ${((view.projectedCents / p.coming) * 100).toFixed(1)}% of sales` : ""}</small>
             </div>
             {!half.noBudget && <div className={gap < 0 ? "bad" : ""}>
               <span>{gap < 0 ? "Over budget" : "Room left"}</span>
@@ -533,7 +537,48 @@ function SetPanel({ view, select, setWeek, ask }: Part) {
   );
 }
 
-function Thinking({ view, previous, duplicate, saveWeek, fill, select, loadSample, noTeam, hidden, setBy, shown, changes }: Part & { noTeam: boolean; hidden: boolean }) {
+/** The week's sales against its staff, as changes to take or leave one by one. */
+function Adjust(p: Part) {
+  const { view, sales, usual, coming, saveWeek, select, shown, changes } = p;
+  const { week, ctx } = view;
+  const [more, setMore] = useState(false);
+  const here = changeable(shown, changes);
+  if (!here || week.status !== "draft") return null;
+  const target = targetOf(sales);
+  const advice = advise({ template: ctx.template, usualCents: templateCost(usual).hourlyCents, costCents: view.projectedCents, sales: coming, byDay: byDay(coming), pace: pace(sales, ctx.weekStart, coming), target, ...(week.changes ? { made: week.changes } : {}), ...(week.okayed ? { skipped: week.okayed } : {}) });
+  const list = (advice?.list ?? []).filter((s) => inFocus(s.roleId, here));
+  const made = Object.values(week.changes ?? {}).filter(Boolean).length;
+  const back = made > 0 && <button className="link" onClick={() => saveWeek("Back to the usual budget", { changes: {} })}>Put {made} {made === 1 ? "change" : "changes"} back</button>;
+  if (!advice || !list.length) return back ? <p className="put-back">{back}</p> : null;
+  const over = view.projectedCents - (coming * target) / 100;
+  const off = Math.round(Math.abs(advice.pace - 1) * 100);
+  /** Who comes off when every spot is taken: whoever has the most hours. */
+  const comesOff = (s: Suggestion) => {
+    if (s.by > 0 || view.open.some((o) => o.daypartId === s.daypartId && o.roleId === s.roleId)) return undefined;
+    return week.shifts.filter((x) => x.daypartId === s.daypartId && x.roleId === s.roleId && !x.event).sort((a, b) => (view.minutes.get(b.employeeId)?.worked ?? 0) - (view.minutes.get(a.employeeId)?.worked ?? 0))[0];
+  };
+  const words = (s: Suggestion) => `${s.by > 0 ? "1 more" : "1 fewer"} ${roleName(s.roleId).toLowerCase()}, ${DAY[s.day]}`;
+  const take = (s: Suggestion) => {
+    const gone = comesOff(s);
+    const id = `${s.daypartId}|${s.roleId}`;
+    saveWeek(words(s), { changes: { ...week.changes, [id]: (week.changes?.[id] ?? 0) + s.by }, ...(gone ? { shifts: week.shifts.filter((x) => x.id !== gone.id) } : {}) });
+    if (s.by > 0) select({ kind: "new", daypartId: s.daypartId, roleId: s.roleId });
+  };
+  return (
+    <div className="fix warn adjust">
+      <span className="tag">You might adjust</span>
+      <p><b>{advice.why === "target" ? `${usd(over)} over your ${target}%` : `${off}% ${advice.why === "slow" ? "slower" : "busier"} than usual`}</b></p>
+      <ul>{(more ? list : list.slice(0, 4)).map((s) => {
+        const who = ctx.staff.find((x) => x.id === comesOff(s)?.employeeId)?.name;
+        return <li key={s.key}><span><b>{words(s)}</b><small>{s.by > 0 ? "+" : "−"}{usd(s.cents)}{who ? `, ${who} off` : ""}</small></span><button className="secondary" aria-label={`Do it: ${words(s)}`} onClick={() => take(s)}>Do it</button><button className="link" aria-label={`Skip: ${words(s)}`} onClick={() => saveWeek(`Skipped: ${words(s)}`, { okayed: [...(week.okayed ?? []), s.key] })}>Skip</button></li>;
+      })}</ul>
+      {list.length > 4 && <button className="link" onClick={() => setMore(!more)}>{more ? "Show less" : `Show ${list.length - 4} more`}</button>}
+      {back}
+    </div>
+  );
+}
+
+function Thinking({ view, previous, duplicate, saveWeek, fill, select, loadSample, noTeam, hidden, setBy, shown, changes, ...rest }: Part & { noTeam: boolean; hidden: boolean }) {
   const seePay = useAccess().can("seePay");
   const { week, ctx } = view;
   // Only what is on screen and theirs to fix. Going over the whole budget always shows to whoever has both sides.
@@ -616,6 +661,7 @@ function Thinking({ view, previous, duplicate, saveWeek, fill, select, loadSampl
         <Card tone="info" tag="Next" title="No budget yet" action="Create a budget" onClick={() => (location.hash = "#budget")} />
       ) : (
         <>
+          <Adjust {...rest} {...{ view, previous, duplicate, saveWeek, fill, select, loadSample, setBy, shown, changes }} />
           {(more ? fixes : first).map(card)}
           {fixes.length > first.length && <button className="link" onClick={() => setMore(!more)}>{more ? "Show less" : `Show ${fixes.length - first.length} more`}</button>}
           {!fixes.length && <Card tone="good" tag="Ready" title={all ? "Nothing to fix" : `Nothing to fix: ${focusName(here)}`} {...(week.status === "draft" && all ? { action: "Set schedule", onClick: () => select({ kind: "set" }) } : {})} />}

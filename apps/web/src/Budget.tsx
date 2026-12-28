@@ -4,6 +4,7 @@ import { DAY, PLAN_NAMES, WORKBOOK, clock, dayDate, mondayOf, localToday, roleNa
 import { Avatar, type PersonFile } from "./Person.js";
 import { BLANK_BUDGET, fitTemplate, hasLunch, isBlank, openShifts, moreSuggestions, positionId, withLunch, withPositions, withoutLunch, type Position } from "./positions.js";
 import { looksOff } from "./odd.js";
+import { targetOf } from "./adjust.js";
 import { POS, lastFullWeek } from "./pos.js";
 import { DayAhead } from "./DayAhead.js";
 import { HISTORY, holidaysIn, project, timeOfYear, type HistoryId, type Sales } from "./sales.js";
@@ -170,6 +171,9 @@ function SalesPanel({ sales, saved, sample, save, weekStart, budgetCents, byDay 
   const [more, setMore] = useState(false);
   const done = lastFullWeek();
   const next = project(sales, weekStart);
+  const target = targetOf(sales);
+  const gap = next && target ? budgetCents - (next.cents * target) / 100 : 0;
+  const over = (cents: number) => target > 0 && budgetCents > (cents * target) / 100;
   const share = (cents: number) => (budgetCents && cents ? `${((budgetCents / cents) * 100).toFixed(1)}%` : "–");
   const expect = (week: LocalDate, pct: number) => {
     const { [week]: _old, ...rest } = saved.adjust ?? {};
@@ -188,7 +192,8 @@ function SalesPanel({ sales, saved, sample, save, weekStart, budgetCents, byDay 
       <div className="figures">
         <div><span>Sales, week of {shortDate(done)}</span><b>{actual ? usd(actual) : "–"}</b><small>{versus !== null && before ? `${versus === 0 ? "Even" : `${Math.abs(versus)}% ${versus > 0 ? "up" : "down"}`} on ${before.from}` : before ? `${usd(before.cents)} was ${before.from}` : "What you took in"}</small></div>
         <div><span>Projected, week of {shortDate(weekStart)}</span><b>{next ? usd(next.cents) : "–"}</b><small>{next ? `From ${next.base.from}${next.trendWeeks && pct ? `, running ${Math.abs(pct)}% ${pct > 0 ? "ahead" : "behind"}` : ""}` : "Not enough past sales yet"}</small></div>
-        <div><span>Hourly staff cost</span><b>{next ? share(next.cents) : "–"}</b><small>of projected sales</small></div>
+        <div className={next && over(next.cents) ? "bad" : ""}><span>Hourly staff cost</span><b>{next ? share(next.cents) : "–"}</b><small>of projected sales</small></div>
+        <div className="target"><span>Labor target</span><span className="pct"><NumberBox value={target || null} max={100} decimals hint="–" label="Labor target, percent of sales. 0 for no target" onSave={(n) => save({ ...saved, target: n }, n ? `Labor target: ${n}% of sales` : "No labor target")} />%</span><small className={gap > 0 ? "bad" : ""}>{!target ? "No target" : !next || !budgetCents ? "of sales" : Math.abs(gap) < 50 ? "Right on it" : `${usd(Math.abs(gap))} ${gap > 0 ? "over" : "under"}`}</small></div>
       </div>
       {!sales.history && (
         <div className="quick start"><span>Use past sales from</span>{(Object.keys(HISTORY) as HistoryId[]).map((h) => <button key={h} onClick={() => save({ ...saved, history: h }, `Using ${HISTORY[h].name} past sales`)}>{HISTORY[h].name}</button>)}</div>
@@ -208,7 +213,7 @@ function SalesPanel({ sales, saved, sample, save, weekStart, budgetCents, byDay 
                   <td>{p ? usd(p.base.cents) : "–"}</td>
                   <td><select aria-label={`What you expect for the week of ${shortDate(w)}`} value={adj} onChange={(e) => expect(w, Number(e.target.value))}>{[30, 20, 15, 10, 5, 0, -5, -10, -15, -20, -30, -50].map((n) => <option key={n} value={n}>{n ? `${n > 0 ? "+" : "−"}${Math.abs(n)}%` : "As usual"}</option>)}</select></td>
                   <td className="num"><b>{p ? usd(p.cents) : "–"}</b></td>
-                  <td className="num">{p ? share(p.cents) : "–"}</td>
+                  <td className={`num ${p && over(p.cents) ? "hot" : ""}`}>{p ? share(p.cents) : "–"}</td>
                 </tr>
               );
             })}</tbody>

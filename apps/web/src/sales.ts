@@ -27,6 +27,8 @@ export interface Sales {
   /** Which register the sales come from. */
   pos?: string;
   history?: HistoryId;
+  /** Hourly staff cost to stay under, as a percent of sales. 0 = no target. */
+  target?: number;
   /** What the manager expects the market to do that week, as a percent. */
   adjust?: Record<LocalDate, number>;
 }
