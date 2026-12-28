@@ -263,6 +263,7 @@ table { width: 100%; border-collapse: separate; border-spacing: 0; }
 .panel-body h3 { font-size: 15px; margin-top: 20px; }
 .panel-foot { display: flex; gap: 10px; padding: 16px 24px; border-top: 1px solid var(--line); }
 .panel-foot > * { flex: 1; min-height: 50px; }
+.part { margin-bottom: 14px; } .part .seg { display: flex; } .part .seg button { flex: 1; }
 .times { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; }
 .times label, .times div { display: grid; gap: 5px; font-size: 14px; color: var(--dim); }
 .times select { font-size: 16px; color: var(--ink); width: 100%; padding: 0 8px; }
@@ -408,6 +409,13 @@ textarea { font: inherit; font-weight: 400; font-size: 17px; color: inherit; wid
 .budget .num small { display: block; white-space: nowrap; } .every { background: var(--tint); } .budget .every .box { background: #fff; }
 .budget-tools a { display: inline-flex; align-items: center; }
 .budget-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 28px; margin-top: 16px; }
+
+/* A number that looks like a slip */
+.budget .box.ask { border-color: #d70015; background: #ffe5e7; color: #b00012; font-weight: 700; animation: flash .45s 3; }
+@keyframes flash { 50% { background: #d70015; color: #fff; } }
+.ask-row td { padding: 0 0 14px !important; border: 0 !important; text-align: left !important; }
+.ask-row div { position: sticky; left: 0; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; max-width: min(100%, calc(100vw - 40px)); padding: 12px 14px 12px 18px; border-radius: 16px; background: #ffe5e7; }
+.ask-row b { color: #b00012; font-size: 16px; margin-right: 6px; } .ask-row button { min-height: 40px; padding: 0 16px; font-size: 14px; } .ask-row .secondary { background: #fff; }
 
 /* Over everything */
 .over .scrim { display: block; position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0 / .36); animation: appear .25s; }

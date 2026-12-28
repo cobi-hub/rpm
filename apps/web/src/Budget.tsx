@@ -1,25 +1,27 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { addDays, templateCost, type LaborTemplate, type LocalDate, type StaffMember } from "@rpm/core";
 import { DAY, PLAN_NAMES, WORKBOOK, clock, dayDate, mondayOf, localToday, roleName, shortDate, usd, type PlanId } from "./model.js";
 import { Avatar, type PersonFile } from "./Person.js";
 import { BLANK_BUDGET, fitTemplate, hasLunch, isBlank, openShifts, withLunch, withoutLunch } from "./positions.js";
+import { looksOff } from "./odd.js";
 import { HISTORY, holidaysIn, project, timeOfYear, type HistoryId, type Sales } from "./sales.js";
 import { money, rateOf } from "./Team.js";
 import { Icon, Panel, Segmented } from "./ui.js";
 
 /** Types freely, saves when you leave the box or press return. Anything that isn't a sensible number goes back. */
-function NumberBox({ value, max, decimals = false, hint, label, tone = "", onSave }: { value: number | null; max: number; decimals?: boolean; hint?: string; label: string; tone?: string; onSave: (n: number) => void }) {
-  const show = value === null ? "" : max > 9999 ? value.toLocaleString("en-US") : String(value);
+function NumberBox({ value, max, decimals = false, hint, label, tone = "", asking, onSave }: { value: number | null; max: number; decimals?: boolean; hint?: string; label: string; tone?: string; /** A number typed here that is waiting for a yes. */ asking?: number | undefined; onSave: (n: number) => void }) {
+  const shown = asking ?? value;
+  const show = shown === null ? "" : max > 9999 ? shown.toLocaleString("en-US") : String(shown);
   const [text, setText] = useState(show);
   useEffect(() => setText(show), [show]);
   const done = () => {
     const n = Number(text.replace(/[$,\s]/g, ""));
     const good = text.trim() !== "" && n >= 0 && n <= max && (decimals || Number.isInteger(n));
-    if (good && n !== value) onSave(n);
+    if (good && n !== shown) onSave(n);
     else setText(show);
   };
   return (
-    <input className={`box ${tone}`} inputMode={decimals ? "decimal" : "numeric"} aria-label={label} placeholder={hint} value={text}
+    <input className={`box ${asking === undefined ? tone : "ask"}`} aria-invalid={asking !== undefined} inputMode={decimals ? "decimal" : "numeric"} aria-label={label} placeholder={hint} value={text}
       onChange={(e) => setText(e.target.value)} onFocus={(e) => e.target.select()} onBlur={done}
       onKeyDown={(e) => {
         if (e.key === "Enter") e.currentTarget.blur();
@@ -40,6 +42,7 @@ export function Budget({ planId, setPlanId, plan, hasSecond, weekStart, staff, o
   save: (id: PlanId, t: LaborTemplate, label: string) => void; remove: (id: PlanId) => void;
 }) {
   const [who, setWho] = useState<string | null>(null);
+  const [ask, setAsk] = useState<{ row: string; cell: string; n: number; save: () => void } | null>(null);
   const id: PlanId = hasSecond ? planId : "current";
   const t = plan(id);
   const other = hasSecond ? plan(id === "current" ? "new" : "current") : null;
@@ -51,6 +54,21 @@ export function Budget({ planId, setPlanId, plan, hasSecond, weekStart, staff, o
   const dinner = t.dayparts.filter((d) => !d.id.endsWith("_LUNCH"));
   const startOf = (list: typeof dinner) => list[0]?.start ?? "16:00";
   const holds = (roleId: string) => staff.filter((p) => p.active && p.roles.some((r) => r.roleId === roleId));
+
+  /** Saves, unless the number is far from the rest of its row. Then it asks first. */
+  const entered = (row: string, cell: string, n: number, was: number | null, others: number[], lone: number, store: () => void) => {
+    if (looksOff(n, others, lone)) return setAsk({ row, cell, n, save: store });
+    if (ask?.row === row && ask.cell === cell) setAsk(null);
+    if (n !== was) store();
+  };
+  const asking = (row: string, cell: string) => (ask?.row === row && ask.cell === cell ? ask.n : undefined);
+  const askRow = (row: string) => ask?.row === row && (
+    <tr className="ask-row"><td colSpan={t.dayparts.length + 3}><div role="alert">
+      <b>Did you mean this to be {ask.n}?</b>
+      <button className="primary" onClick={() => { ask.save(); setAsk(null); }}>Yes, {ask.n}</button>
+      <button className="secondary" onClick={() => setAsk(null)}>No, put it back</button>
+    </div></td></tr>
+  );
 
   const heads = (roleId: string, ids: string[], n: number, label: string) =>
     save(id, { ...t, lines: t.lines.map((l) => (l.roleId === roleId ? { ...l, headcount: { ...l.headcount, ...Object.fromEntries(ids.map((x) => [x, n])) } } : l)) }, `${roleName(roleId)}, ${label}: ${n}`);
@@ -78,18 +96,23 @@ export function Budget({ planId, setPlanId, plan, hasSecond, weekStart, staff, o
           <table className="budget">
             <thead><tr><th scope="col">Position</th><th scope="col">Every day</th>{t.dayparts.map((d) => <th key={d.id} scope="col">{d.label}</th>)}<th scope="col" className="num">Week</th></tr></thead>
             <tbody>
-              {t.lines.map((l) => (
-                <tr key={l.roleId}>
+              {t.lines.map((l) => {
+                const open = t.dayparts.filter((d) => d.hours > 0);
+                const inRow = (skip?: string) => open.filter((d) => d.id !== skip).map((d) => l.headcount[d.id] ?? 0);
+                const everyDay = shared(inRow());
+                return (
+                <Fragment key={l.roleId}><tr>
                   <th scope="row">{roleName(l.roleId)}<button className="who-link" onClick={() => setWho(l.roleId)}>{holds(l.roleId).length ? `${holds(l.roleId).length} on the team` : "Nobody yet"}</button></th>
-                  <td className="every"><NumberBox value={shared(t.dayparts.filter((d) => d.hours > 0).map((d) => l.headcount[d.id] ?? 0))} max={40} hint="–" label={`${roleName(l.roleId)}, every day`} onSave={(v) => heads(l.roleId, all, v, "every day")} /></td>
+                  <td className="every"><NumberBox value={everyDay} max={40} hint="–" label={`${roleName(l.roleId)}, every day`} asking={asking(l.roleId, "every")} onSave={(v) => entered(l.roleId, "every", v, everyDay, inRow(), 15, () => heads(l.roleId, all, v, "every day"))} /></td>
                   {t.dayparts.map((d) => {
                     const n = l.headcount[d.id] ?? 0;
                     const o = other ? other.lines.find((x) => x.roleId === l.roleId)?.headcount[d.id] ?? 0 : n;
-                    return <td key={d.id}><NumberBox value={n} max={40} tone={d.hours === 0 || (!n && !o) ? "faint" : n > o ? "up" : n < o ? "down" : ""} label={`${roleName(l.roleId)}, ${d.label}`} onSave={(v) => heads(l.roleId, [d.id], v, d.label)} /></td>;
+                    return <td key={d.id}><NumberBox value={n} max={40} tone={d.hours === 0 || (!n && !o) ? "faint" : n > o ? "up" : n < o ? "down" : ""} label={`${roleName(l.roleId)}, ${d.label}`} asking={asking(l.roleId, d.id)} onSave={(v) => entered(l.roleId, d.id, v, n, inRow(d.id), 15, () => heads(l.roleId, [d.id], v, d.label))} /></td>;
                   })}
                   <td className="num"><b>{usd(cost.byRole[l.roleId] ?? 0)}</b><small>{holds(l.roleId).length ? "avg. " : ""}${money(l.rateCents)} an hour</small></td>
-                </tr>
-              ))}
+                </tr>{askRow(l.roleId)}</Fragment>
+                );
+              })}
               <tr className="sub"><th scope="row">Hours per shift</th><td className="every"><NumberBox value={shared(t.dayparts.map((d) => d.hours))} max={16} decimals hint="–" label="Hours per shift, every day" onSave={(n) => hours(all, n, "Every day")} /></td>{t.dayparts.map((d) => <td key={d.id}><NumberBox value={d.hours} max={16} decimals label={`Hours per shift, ${d.label}`} onSave={(n) => hours([d.id], n, d.label)} /></td>)}<td /></tr>
             </tbody>
             <tfoot><tr><th scope="row">Cost</th><td className="every" />{t.dayparts.map((d) => <td key={d.id}>{usd(cost.byDaypart[d.id] ?? 0)}</td>)}<td className="num"><b>{usd(cost.hourlyCents)}</b></td></tr></tfoot>

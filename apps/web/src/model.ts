@@ -1,6 +1,6 @@
 import {
   LOCAL_MINIMUM_WAGES, addDays, albaLAFohCurrent, albaLAFohNew, at, bestOvertimeFix, evaluateSchedule, openSlots, rankCandidates, templateCost, weekdayOf,
-  type AssignedShift, type Flag, type JurisdictionCode, type LaborTemplate, type LocalDate, type Location, type OpenSlot, type StaffingContext, type StaffMember,
+  type AssignedShift, type Flag, type JurisdictionCode, type LaborTemplate, type LocalDate, type Location, type OpenSlot, type ShiftPart, type StaffingContext, type StaffMember,
 } from "@rpm/core";
 import { ALL_ROLES, ROLES, isBlank } from "./positions.js";
 
@@ -86,6 +86,23 @@ export function clock(t: string): string {
 export const span = (s: { start: string; end: string }) => `${clock(s.start)}–${clock(s.end)}`;
 export const usd = (cents: number) => `${cents < 0 ? "−" : ""}$${Math.round(Math.abs(cents) / 100).toLocaleString("en-US")}`;
 export const hrs = (minutes: number) => `${Math.round(minutes / 6) / 10}`;
+
+export const PART_NAMES: Record<ShiftPart, string> = { open: "Opener", close: "Closer" };
+/**
+ * When an opener or closer works: the same hours as everyone else, an hour earlier or later,
+ * unless this week already has one on that shift pattern. Then it copies those times.
+ */
+export function partTimes(part: ShiftPart | undefined, usual: { start: string; end: string }, usualStart: (daypartId: string) => string | undefined, shifts: readonly AssignedShift[]): { start: string; end: string } {
+  if (!part) return usual;
+  const like = shifts.filter((s) => s.part === part && usualStart(s.daypartId) === usual.start).at(-1);
+  if (like) return { start: like.start.slice(11), end: like.end.slice(11) };
+  const by = part === "open" ? -60 : 60;
+  const move = (t: string) => {
+    const m = (+t.slice(0, 2) * 60 + +t.slice(3) + by + 1440) % 1440;
+    return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  };
+  return { start: move(usual.start), end: move(usual.end) };
+}
 
 /** A shift that ends at or before it starts runs into the next morning. */
 export function shiftTimes(date: LocalDate, start: string, end: string) {
@@ -199,7 +216,7 @@ export function scheduleText(v: WeekView): string {
     if (!day.length) continue;
     lines.push("", dayDate(date));
     for (const r of ROLES) {
-      const who = day.filter((s) => s.roleId === r.id).map((s) => `${v.ctx.staff.find((p) => p.id === s.employeeId)?.name ?? "?"} ${span(s)}`);
+      const who = day.filter((s) => s.roleId === r.id).map((s) => `${v.ctx.staff.find((p) => p.id === s.employeeId)?.name ?? "?"} ${span(s)}${s.part ? ` (${PART_NAMES[s.part].toLowerCase()})` : ""}`);
       if (who.length) lines.push(`${r.name}: ${who.join(", ")}`);
     }
   }

@@ -20,7 +20,10 @@ export interface StaffMember extends Employee {
 export interface AssignedShift extends Shift {
   employeeId: string;
   daypartId: string;
+  /** Comes in early to open, or stays late to close. Missing = the usual shift. */
+  part?: ShiftPart;
 }
+export type ShiftPart = "open" | "close";
 
 export interface OpenSlot extends Shift {
   employeeId?: never;
@@ -56,7 +59,7 @@ export function openSlots(template: LaborTemplate, weekStart: LocalDate, assigne
 /**
  * Put a person on a slot. The budget rate is dropped so the person's own rate is what gets costed.
  */
-export function assign(slot: Shift & { daypartId: string }, employeeId: string, id: string): AssignedShift {
+export function assign(slot: Shift & { daypartId: string; part?: ShiftPart }, employeeId: string, id: string): AssignedShift {
   const { rateCents: _budgetRate, ...rest } = slot;
   return { ...rest, id, employeeId };
 }

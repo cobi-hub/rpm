@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { addDays, dateOf, type LocalDate, type StaffMember } from "@rpm/core";
 import { newId } from "./App.js";
-import { DAY, dayDate, hrs, localToday, roleName, shortDate, span, usd, type WeekView } from "./model.js";
+import { DAY, PART_NAMES, dayDate, hrs, localToday, roleName, shortDate, span, usd, type WeekView } from "./model.js";
 import faces from "./faces.png";
 import { facePosition } from "./faces.js";
 import { isPhoto, readPhoto } from "./photo.js";
@@ -165,7 +165,7 @@ export function Person({ p, view, writeups, edit, save, writeUp, openWriteup }: 
         <div className="file">
           <section>
             <h2>Week of {shortDate(view.ctx.weekStart)}</h2>
-            {shifts.length ? <dl className="facts">{shifts.map((s) => <div key={s.id}><dt>{dayDate(dateOf(s.start))}</dt><dd>{span(s)}<small>{roleName(s.roleId)}</small></dd></div>)}<div><dt>Wages before tips</dt><dd>{usd(m?.cents ?? 0)}</dd></div></dl> : <p className="note">No shifts yet.</p>}
+            {shifts.length ? <dl className="facts">{shifts.map((s) => <div key={s.id}><dt>{dayDate(dateOf(s.start))}</dt><dd>{span(s)}<small>{s.part && `${PART_NAMES[s.part]}, `}{roleName(s.roleId)}</small></dd></div>)}<div><dt>Wages before tips</dt><dd>{usd(m?.cents ?? 0)}</dd></div></dl> : <p className="note">No shifts yet.</p>}
             <a className="link" href="#schedule">Open the schedule</a>
           </section>
           <section>

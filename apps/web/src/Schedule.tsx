@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
-import { addDays, assign, dateOf, rankCandidates, weekdayOf, workedMinutes, type AssignedShift, type Candidate, type Daypart, type LocalDate } from "@rpm/core";
+import { addDays, assign, dateOf, rankCandidates, weekdayOf, workedMinutes, type AssignedShift, type Candidate, type Daypart, type LocalDate, type ShiftPart } from "@rpm/core";
 import { newId } from "./App.js";
 import {
-  DAY, PLAN_NAMES, ROLES, carryOver, clock, dayDate, hrs, roleName, scheduleText, shiftTimes, shortDate, span, usd,
+  DAY, PART_NAMES, PLAN_NAMES, ROLES, carryOver, clock, dayDate, hrs, partTimes, roleName, scheduleText, shiftTimes, shortDate, span, usd,
   type Fix, type PlanId, type Week, type WeekView,
 } from "./model.js";
 import { Icon, Panel, Segmented, useMedia } from "./ui.js";
@@ -137,7 +137,7 @@ function Name({ view, shift, selected, onClick }: { view: WeekView; shift: Assig
   return (
     <button className={`chip ${tone}`} aria-pressed={selected} onClick={onClick}>
       {who?.name ?? "Unknown"}
-      {!usual && <small>{span(shift)}</small>}
+      {(shift.part || !usual) && <small>{shift.part && <>{PART_NAMES[shift.part]}<br /></>}{span(shift)}</small>}
       {tone === "warn" && <small>Overtime</small>}
       {tone === "bad" && <small>Left the team</small>}
     </button>
@@ -154,7 +154,7 @@ function Cell({ view, roleId, day, selection, select }: Props & { roleId: string
       {c.shifts.map((s) => <Name key={s.id} view={view} shift={s} selected={selection?.kind === "shift" && selection.id === s.id} onClick={() => select({ kind: "shift", id: s.id })} />)}
       {openByPart.map(({ d, n }) => (
         <button key={d.id} className="chip open" aria-pressed={selection?.kind === "new" && selection.roleId === roleId && selection.daypartId === d.id} onClick={() => select({ kind: "new", daypartId: d.id, roleId })}>
-          {n === 1 ? "Open" : `${n} open`}
+          {n} open
           {c.dayparts.length > 1 && <small>{clock(d.start ?? "")}</small>}
         </button>
       ))}
@@ -268,7 +268,7 @@ function ByPerson({ view, selection, select, openCard }: Props) {
                     <td key={d}>
                       {mine.map((x) => (
                         <button key={x.id} className="chip" aria-pressed={selection?.kind === "shift" && selection.id === x.id} onClick={() => select({ kind: "shift", id: x.id })}>
-                          {span(x)}{s.roles.length > 1 && <small>{roleName(x.roleId)}</small>}
+                          {span(x)}{x.part && <small>{PART_NAMES[x.part]}</small>}{s.roles.length > 1 && <small>{roleName(x.roleId)}</small>}
                         </button>
                       ))}
                       {!mine.length && <span className="off">{s.availableDays.includes(weekdayOf(date)) ? "–" : "Off"}</span>}
@@ -311,11 +311,13 @@ function Picker({ view, selection, select, saveWeek, openCard }: Props & { selec
   const daypart = ctx.template.dayparts.find((d) => d.id === daypartId);
   const [times, setTimes] = useState(() => (shift ? { start: shift.start.slice(11), end: shift.end.slice(11) } : { start: daypart?.start ?? "16:00", end: daypart ? endOf(daypart) : "00:00" }));
 
+  const [part, setPart] = useState<ShiftPart | undefined>(shift?.part);
+
   const roleId = selection.kind === "new" ? selection.roleId : shift?.roleId;
   const date = shift ? dateOf(shift.start) : daypart ? addDays(ctx.weekStart, daypart.day) : null;
   const slot = useMemo(
-    () => (roleId && daypartId && date ? { id: shift?.id ?? "new", locationId: ctx.location.id, roleId, daypartId, ...shiftTimes(date, times.start, times.end) } : null),
-    [shift?.id, ctx.location.id, roleId, daypartId, date, times],
+    () => (roleId && daypartId && date ? { id: shift?.id ?? "new", locationId: ctx.location.id, roleId, daypartId, ...(part ? { part } : {}), ...shiftTimes(date, times.start, times.end) } : null),
+    [shift?.id, ctx.location.id, roleId, daypartId, date, times, part],
   );
   const ranked = useMemo(() => (slot ? rankCandidates(ctx, slot, week.shifts) : []), [ctx, slot, week.shifts]);
   if (!slot || !date || (selection.kind === "shift" && !shift)) return null;
@@ -335,7 +337,17 @@ function Picker({ view, selection, select, saveWeek, openCard }: Props & { selec
     } else {
       saveWeek(`${name(c.employeeId)} added, ${role} on ${dayDate(date)}`, { shifts: [...week.shifts, assign(slot, c.employeeId, newId())] });
       if (left <= 1) select(null);
+      else choosePart(undefined);
     }
+  };
+  const choosePart = (next: ShiftPart | undefined) => {
+    const usual = { start: daypart?.start ?? "16:00", end: daypart ? endOf(daypart) : "00:00" };
+    const t = partTimes(next, usual, (id) => ctx.template.dayparts.find((d) => d.id === id)?.start, week.shifts.filter((s) => s.id !== shift?.id));
+    setPart(next);
+    setTimes(t);
+    if (!shift) return;
+    const { part: _was, ...rest } = shift;
+    saveWeek(`${current?.name ?? "Shift"}: ${next ? PART_NAMES[next].toLowerCase() : "usual shift"}, ${clock(t.start)}–${clock(t.end)}`, { shifts: week.shifts.map((s) => (s.id === shift.id ? { ...rest, ...(next ? { part: next } : {}), ...shiftTimes(date, t.start, t.end) } : s)) });
   };
   const retime = (t: typeof times) => {
     setTimes(t);
@@ -369,6 +381,7 @@ function Picker({ view, selection, select, saveWeek, openCard }: Props & { selec
       )}
     >
       {current && <button className="link" onClick={() => { select(null); openCard(current.id); }}>About {current.name}</button>}
+      <div className="part"><Segmented label="Shift" value={part ?? "usual"} onChange={(v) => choosePart(v === "usual" ? undefined : v)} options={[{ id: "open", label: "Opener" }, { id: "usual", label: "Usual" }, { id: "close", label: "Closer" }]} /></div>
       <div className="times">
         <label>In<select value={times.start} onChange={(e) => retime({ ...times, start: e.target.value })}>{TIMES.map((t) => <option key={t} value={t}>{clock(t)}</option>)}</select></label>
         <label>Out<select value={times.end} onChange={(e) => retime({ ...times, end: e.target.value })}>{TIMES.map((t) => <option key={t} value={t}>{clock(t)}</option>)}</select></label>

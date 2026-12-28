@@ -41,3 +41,5 @@
 - "Equipment" is "Loaned company property", grouped as Computers, Uniform, Keys and Equipment.
 - Everyone has a drawn stand-in (`faces.png`, made from the Notionists set by Zoish, CC0) until a real photo is added.
 - The budget prices each position at the average pay of the active people who hold it, and at the position's own rate until someone does.
+- Openers and closers are part of the schedule, not the budget. An opener or closer works the usual hours an hour earlier or later, or copies the times already used that week.
+- A budget headcount far above the rest of its row (more than double, and at least 4 more) flashes red and asks before it saves (`odd.ts`).
