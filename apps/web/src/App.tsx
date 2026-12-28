@@ -35,7 +35,7 @@ import { Inbox, sampleWork, waitingFor, type RealItem } from "./Inbox.js";
 import { Outstanding, Upcoming, type HomeItem } from "./Outlook.js";
 import { Retention } from "./Retention.js";
 import { Timeliness } from "./Timeliness.js";
-import { Menu } from "./Menu.js";
+import { Menu, Rail } from "./Menu.js";
 import { Owner } from "./Owner.js";
 import { StaffApp } from "./StaffApp.js";
 import { Tonight } from "./Tonight.js";
@@ -47,7 +47,7 @@ import { staffOn, type Room } from "./events.js";
 import { KITCHEN, KITCHEN_TEAM, withKitchen } from "./kitchen.js";
 import { NO_SALES, project, type Sales } from "./sales.js";
 import { Opening } from "./Opening.js";
-import { Icon, Panel } from "./ui.js";
+import { Icon, Panel, useMedia } from "./ui.js";
 import { CompanyForm, companyDraft, type CompanyDraft } from "./Welcome.js";
 import { Writeups, blankWriteup, waiting, stateOf, type Writeup, type WriteupDraft } from "./Writeups.js";
 
@@ -386,6 +386,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
     },
   });
 
+  const railed = useMedia("(min-width: 820px) and (hover: hover)");
   const waits = stage || level === "employee" ? { alerts: 0, messages: 0 } : waitingFor((t) => can(rules, level, t), ways, demo, lastPay, waitingHere());
   const status =
     data.lost ? "Can't open this restaurant's data. Reload, or ask the owner for access."
@@ -396,14 +397,15 @@ export function App({ saved }: { saved: Partial<UiState> }) {
   return (
     <AccessContext.Provider value={{ level, rules, side }}><HouseContext.Provider value={ways}><div className="app">
       {level !== "owner" && <div className="viewing" role="status"><span>You're seeing the app as {levelWords(rules, level)}</span>{level === "manager" && <span className="halves">{SIDES.map((s) => <button key={s} aria-pressed={s === side} onClick={() => { setSide(s); setSelection(null); }}>{SIDE_NAMES[s]}</button>)}</span>}<button onClick={() => { seeAs("owner"); if (level === "employee") location.hash = "#access"; }}>Back to owner</button></div>}
+      {data.ready && !stage && level !== "employee" && railed && <Rail tabs={TABS.filter((t) => open(t.id))} current={tab} under={UNDER[tab] ?? tab} alerts={{ payday: lastPay.open.length }} startOver={() => setStartingOver(true)} />}
       {data.ready && stage !== "opening" && level !== "employee" && <header className="top">
         <div className="wrap bar">
-          {!stage && <Menu current={tab} alerts={{ payday: lastPay.open.length }} startOver={() => setStartingOver(true)} />}
+          {!stage && !railed && <Menu current={tab} alerts={{ payday: lastPay.open.length }} startOver={() => setStartingOver(true)} />}
           <a className="brand" href="#home" aria-label="RPM, go to home">
             <b>RPM<i className="stop" /></b>
             {logo ? <img className={logo.onBlack ? "on-black" : ""} src={logo.src} alt={setup?.restaurant ?? "Your logo"} /> : setup && !stage && <small>{setup.restaurant}</small>}
           </a>
-          {!stage && <nav aria-label="Main">
+          {!stage && !railed && <nav aria-label="Main">
             {TABS.filter((t) => open(t.id)).map((t) => (
               <a key={t.id} href={`#${t.id}`} aria-current={(UNDER[tab] ?? tab) === t.id ? "page" : undefined}>
                 <Icon name={t.icon} />

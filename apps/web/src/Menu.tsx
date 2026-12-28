@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { canOpen } from "./access.js";
 import { useAccess } from "./Access.js";
-import { Alert, Icon } from "./ui.js";
+import { Alert, Icon, type IconName } from "./ui.js";
 
 const GROUPS = [
   { name: "Today", links: [["Inbox", "inbox"], ["Requests", "requests"], ["Tonight", "tonight"], ["Daily log", "log"], ["Hours and tips", "payday"]] },
@@ -41,5 +41,23 @@ export function Menu({ current, alerts, startOver }: { current: string; /** Scre
         {level === "owner" && <button className="menu-end" onClick={() => { setOpen(false); startOver(); }}>Start over</button>}
       </div>}
     </div>
+  );
+}
+
+/** On a Mac: the four main screens as icons down the left. Rolling over it, or tabbing into it, opens the names and everything else. */
+export function Rail({ tabs, current, under, alerts, startOver }: { tabs: readonly { id: string; label: string; icon: IconName }[]; current: string; /** The main screen the current one belongs to. */ under: string; alerts: Record<string, number>; startOver: () => void }) {
+  const { rules, level } = useAccess();
+  const link = (id: string, title: string, lit: boolean, icon?: IconName) => <a key={id} href={`#${id}`} aria-current={lit ? (current === id ? "page" : "true") : undefined}>{icon && <Icon name={icon} />}<span>{title}</span>{!!alerts[id] && <Alert n={alerts[id]} />}</a>;
+  return (
+    <nav className="rail" aria-label="Main">
+      <div className="rail-main">{tabs.map((t) => link(t.id, t.label, under === t.id, t.icon))}</div>
+      <div className="rail-more" aria-hidden="true"><Icon name="menu" />{Object.values(alerts).some(Boolean) && <span className="attn dot" />}</div>
+      <div className="rail-rest">
+        {GROUPS.map((g) => ({ name: g.name, links: g.links.filter(([, id]) => canOpen(rules, level, id)) })).filter((g) => g.links.length).map((g) => (
+          <section key={g.name} aria-label={g.name}><small>{g.name}</small>{g.links.map(([title, id]) => link(id, title, current === id))}</section>
+        ))}
+        {level === "owner" && <button type="button" onClick={startOver}>Start over</button>}
+      </div>
+    </nav>
   );
 }

@@ -187,3 +187,4 @@ From Cobi on a call unless marked as ours.
 - Requests: coverage, time off and availability, split into waiting on you and waiting on teammates. Same ground as Kronto, own look and wording. Swaps that meet the house rules skip the manager. All sample requests.
 - Budget leads with sales forecast, target labor, budgeted hours and budgeted dollars. Budgeted dollars is forecast times target, kept apart from what the plan costs. The forecast opens by day with average week, seasonality and week forecast, and is the same number as Projected on Schedule.
 - Made-up history (tardiness, pay, reviews) only shows for made-up people: a sample person renamed to a real name loses it.
+- Mac navigation is a slim strip of icons down the left that opens over the page on hover or keyboard focus, with every other screen under the main four. iPhone keeps its tabs and menu, and so does an iPad, which has no hover.
