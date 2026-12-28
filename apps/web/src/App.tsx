@@ -19,7 +19,7 @@ import { BLANK_PERSON, PersonForm, Team, draftOf, type PersonDraft } from "./Tea
 import { Person, PersonCard, withPayHistory, type PersonFile } from "./Person.js";
 import { PositionsForm, toRows, type PositionRow } from "./Positions.js";
 import { BLANK_BUDGET, DEFAULT_POSITIONS, averageRates, fitTemplate, openShifts, setPositions, type Position } from "./positions.js";
-import type { Act, Demo } from "./demo.js";
+import { demoWeek, type Act, type Demo } from "./demo.js";
 import { Cases } from "./Cases.js";
 import { Hiring } from "./Hiring.js";
 import { Inbox, type RealItem } from "./Inbox.js";
@@ -230,15 +230,18 @@ export function App({ saved }: { saved: Partial<UiState> }) {
   const demo = (data.docs["company"]?.["demo"] as unknown as Demo | undefined) ?? {};
   const saveDemo = (d: Partial<Demo>, label: string) => commit(label, [{ path: "company/demo", data: { ...demo, ...d } }]);
   /** Settles one sample item, or reopens it with null. */
+  /** The night Hours and tips opens on, when the inbox sends you there. */
+  const [payNight, setPayNight] = useState<number | null>(null);
+  useEffect(() => { if (tab !== "payday") setPayNight(null); }, [tab]);
   const act: Act = (id, value, label) => {
     const { [id]: _old, ...rest } = demo.done ?? {};
     saveDemo({ done: value === null ? rest : { ...rest, [id]: value } }, label);
   };
   /** What is really waiting in this restaurant, for the top of the inbox. */
   const waitingHere = (): RealItem[] => [
-    ...writeups.filter(waiting).map((w) => ({ title: `${w.name}'s write-up`, body: `${stateOf(w)}. ${w.reason}, ${dayDate(w.date)}.`, action: "Open", go: () => { patch({ writeup: w }); go("writeups"); } })),
-    ...(people.length && week.status !== "set" ? [{ title: "Next week's schedule isn't set", body: view.noBudget ? "Say how many people each day needs first." : `${view.open.length} open ${view.open.length === 1 ? "shift" : "shifts"}.`, action: view.noBudget ? "Create a budget" : "Open", go: () => go(view.noBudget ? "budget" : "schedule") }] : []),
-    ...(view.overtimeIds.size ? [{ title: "Overtime on the schedule", body: [...view.overtimeIds].map((id) => people.find((p) => p.id === id)?.name).filter(Boolean).join(", "), action: "Fix it", go: () => go("schedule") }] : []),
+    ...writeups.filter(waiting).map((w) => ({ title: `${w.name}'s write-up`, body: `${stateOf(w)}. ${w.reason}, ${dayDate(w.date)}.`, action: "Open", who: ["gm", "hr"] as const, go: () => { patch({ writeup: w }); go("writeups"); } })),
+    ...(people.length && week.status !== "set" ? [{ title: "Next week's schedule isn't set", body: view.noBudget ? "Say how many people each day needs first." : `${view.open.length} open ${view.open.length === 1 ? "shift" : "shifts"}.`, action: view.noBudget ? "Create a budget" : "Open", who: ["gm"] as const, go: () => go(view.noBudget ? "budget" : "schedule") }] : []),
+    ...(view.overtimeIds.size ? [{ title: "Overtime on the schedule", body: [...view.overtimeIds].map((id) => people.find((p) => p.id === id)?.name).filter(Boolean).join(", "), action: "Fix it", who: ["gm"] as const, go: () => go("schedule") }] : []),
   ];
   const saveCompany = (s: Omit<Setup, "step">, c: Company) => {
     data.save("company/main", { ...c });
@@ -370,9 +373,9 @@ export function App({ saved }: { saved: Partial<UiState> }) {
           say={(text) => setToast({ text, undoable: false })}
         />
       ) : tab === "payday" ? (
-        <Payday week={lastFullWeek()} house={house} demo={demo} act={act} setRules={saveDemo} say={(text) => setToast({ text, undoable: false })} />
+        <Payday week={lastFullWeek()} start={payNight} house={house} demo={demo} act={act} setRules={saveDemo} say={(text) => setToast({ text, undoable: false })} />
       ) : tab === "inbox" ? (
-        <Inbox real={waitingHere()} demo={demo} act={act} actAll={(done, label) => saveDemo({ done: { ...demo.done, ...done } }, label)} />
+        <Inbox real={waitingHere()} week={demoWeek(lastFullWeek(), house, demo)} openNight={(n) => { setPayNight(n); go("payday"); }} go={go} demo={demo} act={act} actAll={(done, label) => saveDemo({ done: { ...demo.done, ...done } }, label)} />
       ) : tab === "tonight" ? (
         <Tonight demo={demo} act={act} />
       ) : tab === "hiring" ? (

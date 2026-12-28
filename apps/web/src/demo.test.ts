@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { demoWeek, type Demo } from "./demo.js";
+import { demoWeek, nightClosed, nightLeft, type Demo } from "./demo.js";
 import { houseFor } from "./model.js";
 
 const week = "2026-12-21";
@@ -18,5 +18,17 @@ describe("sample hours and tips", () => {
       expect(d.open).toEqual([]);
       expect(d.nights[2]!.shares.some((s) => s.employeeId === "demo-ana")).toBe(true);
     }
+  });
+});
+
+describe("closing a night", () => {
+  const nyc = house("nyc");
+  it("can't be locked while something is open, and opens again if an answer is taken back", () => {
+    const first = demoWeek(week, nyc, {});
+    const night = first.nights.find((n) => nightLeft(first, n.date).length)!;
+    const lock = { [`${night.date}:locked`]: "yes" };
+    expect(nightClosed(first, { done: lock }, night.date)).toBe(false);
+    const done = { ...lock, ...Object.fromEntries(nightLeft(first, night.date).map((i) => [i.id, i.options[0]!.value])) };
+    expect(nightClosed(demoWeek(week, nyc, { done }), { done }, night.date)).toBe(true);
   });
 });

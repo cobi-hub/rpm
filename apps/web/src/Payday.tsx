@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { LocalDate, Location, TipMethod } from "@rpm/core";
-import { cents, demoPerson, demoRole, demoWeek, DEMO_ROLES, payrollText, type Act, type Demo, type DemoWeek } from "./demo.js";
+import { cents, demoPerson, demoRole, demoWeek, DEMO_ROLES, nightClosed, nightLeft, weekClosed, payrollText, type Act, type Demo, type DemoWeek } from "./demo.js";
 import { clock, DAY, dayDate, hrs, shortDate, usd } from "./model.js";
 import { SampleHero, Todo } from "./Sample.js";
 import { Panel, Segmented } from "./ui.js";
@@ -9,9 +9,9 @@ type Tab = "close" | "night" | "week" | "rules";
 const TABS: { id: Tab; label: string }[] = [{ id: "close", label: "Close" }, { id: "night", label: "Night" }, { id: "week", label: "Week" }, { id: "rules", label: "Tip rules" }];
 
 /** Hours, tips and getting the week to payroll. */
-export function Payday({ week, house, demo, act, setRules, say }: { week: LocalDate; house: Location; demo: Demo; act: Act; setRules: (d: Partial<Demo>, label: string) => void; say: (t: string) => void }) {
-  const [tab, setTab] = useState<Tab>("close");
-  const [day, setDay] = useState(3);
+export function Payday({ week, start, house, demo, act, setRules, say }: { week: LocalDate; /** A night to open on, 0 = Monday. */ start: number | null; house: Location; demo: Demo; act: Act; setRules: (d: Partial<Demo>, label: string) => void; say: (t: string) => void }) {
+  const [tab, setTab] = useState<Tab>(start === null ? "close" : "night");
+  const [day, setDay] = useState(start ?? 3);
   const [who, setWho] = useState<string | null>(null);
   const d = demoWeek(week, house, demo);
   const toNight = (n: number) => { setDay(n); setTab("night"); };
@@ -40,7 +40,7 @@ function Issues({ list, demo, act }: { list: DemoWeek["issues"]; demo: Demo; act
 
 function Close({ d, demo, act, setWho, toNight, say }: { d: DemoWeek; demo: Demo; act: Act; setWho: (id: string) => void; toNight: (n: number) => void; say: (t: string) => void }) {
   const id = `${d.week}:closed`;
-  const closed = !!demo.done?.[id];
+  const closed = weekClosed(d, demo);
   const left = d.open.length;
   const copy = () => void navigator.clipboard.writeText(payrollText(d)).then(() => say("Copied. Paste it into a spreadsheet."), () => say("Copying isn't allowed here."));
   return (
@@ -73,9 +73,9 @@ function Close({ d, demo, act, setWho, toNight, say }: { d: DemoWeek; demo: Demo
 function Night({ d, day, setDay, setWho, demo, act }: { d: DemoWeek; day: number; setDay: (n: number) => void; setWho: (id: string) => void; demo: Demo; act: Act }) {
   const n = d.nights[day]!;
   const id = `${n.date}:locked`;
-  const locked = !!demo.done?.[id];
+  const locked = nightClosed(d, demo, n.date);
   const issues = d.issues.filter((i) => i.date === n.date && !i.id.includes(":ot-"));
-  const left = issues.filter((i) => !demo.done?.[i.id]).length;
+  const left = nightLeft(d, n.date).length;
   const weights = n.shares.reduce((s, x) => s + x.weight, 0);
   const total = n.cardCents + n.cashCents;
   return (
@@ -93,7 +93,7 @@ function Night({ d, day, setDay, setWho, demo, act }: { d: DemoWeek; day: number
         <tbody>{n.shares.map((s) => <tr key={s.employeeId}><th scope="row"><button className="link" onClick={() => setWho(s.employeeId)}>{demoPerson(s.employeeId).name}</button><small>{demoRole(s.roleId)}</small></th><td className="num">{demo.method === "hours" ? "–" : s.points}</td><td className="num">{hrs(s.minutes)}</td><td className="num extra">{cents(s.ccCents)}</td><td className="num extra">{cents(s.cashCents)}</td><td className="num"><b>{cents(s.totalCents)}</b></td></tr>)}</tbody>
         <tfoot><tr><th scope="row">Total</th><td /><td className="num">{hrs(n.shares.reduce((m, s) => m + s.minutes, 0))}</td><td className="num extra">{cents(n.cardCents)}</td><td className="num extra">{cents(n.cashCents)}</td><td className="num"><b>{cents(total)}</b></td></tr></tfoot>
       </table></div>
-      <div className="row">{locked ? <><span className="state">Locked</span><button className="secondary" onClick={() => act(id, null, "Night reopened")}>Reopen</button></> : <button className="primary" disabled={left > 0} onClick={() => act(id, "yes", `${dayDate(n.date)} locked`)}>{left ? `Clear ${left} first` : "Approve and lock the night"}</button>}</div>
+      <div className="row">{locked ? <><span className="state">Locked</span>{!weekClosed(d, demo) && <button className="secondary" onClick={() => act(id, null, "Night reopened")}>Reopen</button>}</> : <button className="primary" disabled={left > 0} onClick={() => act(id, "yes", `${dayDate(n.date)} locked`)}>{left ? `Clear ${left} first` : "Approve and lock the night"}</button>}</div>
       <p className="note">Staff will see the pool and their own share, never anyone else's.</p>
     </>
   );

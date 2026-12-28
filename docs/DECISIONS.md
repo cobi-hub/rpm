@@ -75,3 +75,9 @@ Cobi asked for the original wireframes to be worked into the app, with dummy inf
 - Cobi: first-day paperwork opens on an iPad for the new hire, not on the manager's dashboard. The new hire's side shows no menus or notices from ours. The manager's own part, looking at the I-9 documents, stays on the dashboard.
 - Until new hires have their own way in, a Mac shows that screen drawn as an iPad, and an iPad shows it full screen. It is not locked: anyone holding it can go back to the dashboard.
 - Continue is never greyed out in the paperwork. It says what is missing instead.
+
+## Inbox by role (Dec 27, 2026)
+
+- Cobi: the inbox follows who is signed in. The owner gets only the owner's items, a general manager theirs, HR theirs, set by each person's permission.
+- Until people have sign-ins, a "See it as" switch shows each one. It is a view, not a lock.
+- Cobi: nobody can just mark tips closed. The inbox has no such button. A night leaves the inbox only when every issue is settled and the night is locked in Hours and tips, and taking back an answer opens it again.

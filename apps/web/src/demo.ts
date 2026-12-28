@@ -146,3 +146,9 @@ export function payrollText(d: DemoWeek): string {
   return [`Sample payroll, week of ${dayDate(d.week)}. Made-up people and numbers.`, ["Name", "Hours", "Overtime", "Wages", "Tips", "Total"].join("\t"),
     ...d.people.map((p) => [demoPerson(p.id).name, hrs(p.worked), hrs(p.overtime), (p.wagesCents / 100).toFixed(2), (p.tipsCents / 100).toFixed(2), ((p.wagesCents + p.tipsCents) / 100).toFixed(2)].join("\t"))].join("\n");
 }
+
+/** What still has to be settled before one night's tips can be locked. Overtime is settled with the week. */
+export const nightLeft = (d: DemoWeek, date: LocalDate) => d.open.filter((i) => i.date === date && !i.id.includes(":ot-"));
+/** Closed only when everything is settled, so taking back an answer opens it again. */
+export const weekClosed = (d: DemoWeek, demo: Demo) => !d.open.length && !!demo.done?.[`${d.week}:closed`];
+export const nightClosed = (d: DemoWeek, demo: Demo, date: LocalDate) => !nightLeft(d, date).length && (!!demo.done?.[`${date}:locked`] || weekClosed(d, demo));

@@ -6,12 +6,12 @@ const HOUSES = [
   { id: "a", name: "House one", budget: 38_400, toDate: 24_100, over: 2_100 }, { id: "b", name: "House two", budget: 31_200, toDate: 17_600, over: -300 },
   { id: "c", name: "House three", budget: 27_800, toDate: 16_900, over: 760 }, { id: "d", name: "House four", budget: 26_200, toDate: 16_300, over: 0 },
 ];
-const MOVES = [
+export const MOVES = [
   { id: "m1", house: "a", save: 1_800, title: "Cut two captains Thursday", body: "House one's covers are forecast 18% under last Thursday." },
   { id: "m2", house: "c", save: 380, title: "Move 12 hours to two other captains", body: "Three captains at House three reach overtime by Saturday." },
   { id: "m3", house: "d", save: 240, title: "Open Sunday brunch with two servers", body: "Rain is forecast at House four. Add a third at noon if it fills." },
 ];
-const ALERTS = [
+export const ALERTS = [
   { id: "a1", level: "Now", title: "Payroll hasn't gone out since Wednesday", body: "House one's manager has been entering hours by hand for three days.", action: "Call the manager" },
   { id: "a2", level: "Today", title: "Payroll is running 20% over plan", body: "House three. The manager has two changes that would fix most of it.", action: "Got it" },
   { id: "a3", level: "Today", title: "A Form I-9 is due in two days", body: "House three, new runner.", action: "Got it" },
