@@ -19,7 +19,9 @@ import { BLANK_PERSON, PersonForm, Team, draftOf, type PersonDraft } from "./Tea
 import { Person, PersonCard, withPayHistory, type PersonFile } from "./Person.js";
 import { PositionsForm, toRows, type PositionRow } from "./Positions.js";
 import { BLANK_BUDGET, DEFAULT_POSITIONS, averageRates, fitTemplate, openShifts, setPositions, type Position } from "./positions.js";
-import { withSample } from "./pos.js";
+import type { Act, Demo } from "./demo.js";
+import { Payday } from "./Payday.js";
+import { lastFullWeek, withSample } from "./pos.js";
 import { Practices } from "./Practices.js";
 import { NO_SALES, project, type Sales } from "./sales.js";
 import { Opening } from "./Opening.js";
@@ -35,7 +37,7 @@ const TABS = [
   { id: "budget", label: "Budget", icon: "dollar" },
 ] as const;
 /** Screens without a tab of their own light up the tab they belong to. */
-const UNDER: Partial<Record<Screen, Screen>> = { writeups: "team", import: "team", company: "home", positions: "team" };
+const UNDER: Partial<Record<Screen, Screen>> = { writeups: "team", import: "team", company: "home", positions: "team", payday: "home" };
 const screenFromHash = (): Screen => SCREENS.find((s) => s === location.hash.slice(1).split("/")[0]) ?? "home";
 /** "#team/abc" is one person's file. */
 const personFromHash = () => /^#team\/([\w-]+)$/.exec(location.hash)?.[1] ?? null;
@@ -218,6 +220,13 @@ export function App({ saved }: { saved: Partial<UiState> }) {
     saveWeek(text, { shifts: next });
     return text;
   };
+  const demo = (data.docs["company"]?.["demo"] as unknown as Demo | undefined) ?? {};
+  const saveDemo = (d: Partial<Demo>, label: string) => commit(label, [{ path: "company/demo", data: { ...demo, ...d } }]);
+  /** Settles one sample item, or reopens it with null. */
+  const act: Act = (id, value, label) => {
+    const { [id]: _old, ...rest } = demo.done ?? {};
+    saveDemo({ done: value === null ? rest : { ...rest, [id]: value } }, label);
+  };
   const saveCompany = (s: Omit<Setup, "step">, c: Company) => {
     data.save("company/main", { ...c });
     data.save("setup/main", { ...s, step: setup?.step ?? "team" });
@@ -352,6 +361,8 @@ export function App({ saved }: { saved: Partial<UiState> }) {
           remove={(w) => { commit("Write-up deleted", [{ path: `writeups/${w.id}`, data: null }]); patch({ writeup: null }); }}
           say={(text) => setToast({ text, undoable: false })}
         />
+      ) : tab === "payday" ? (
+        <Payday week={lastFullWeek()} house={house} demo={demo} act={act} setRules={saveDemo} say={(text) => setToast({ text, undoable: false })} />
       ) : tab === "import" ? (
         <>
           <section className="hero slim"><div className="wrap narrow"><h1>Import your team</h1><p>You'll check every name before it's added.</p></div></section>

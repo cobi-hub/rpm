@@ -1,6 +1,6 @@
 import type { StaffMember } from "@rpm/core";
 
-export const SCREENS = ["home", "schedule", "team", "budget", "writeups", "import", "company", "positions"] as const;
+export const SCREENS = ["home", "schedule", "team", "budget", "writeups", "import", "company", "positions", "payday"] as const;
 export type Screen = (typeof SCREENS)[number];
 
 export type Intent =
@@ -67,6 +67,7 @@ const GO: [RegExp, Screen][] = [
   [/\bwrite[\s-]?ups\b/, "writeups"],
   [/\bcompany (details|info|information|settings)\b|\bein\b/, "company"],
   [/\b(positions|job titles|pay rates|hourly rates)\b/, "positions"],
+  [/\b(tips?|payroll|payday|time ?clock|punches)\b|\bclose (the|this|last) week\b/, "payday"],
   [/\bbudget\b/, "budget"],
   [/\bschedul(e|ing)\b/, "schedule"],
   [/\b(team|staff|roster)\b/, "team"],
@@ -88,5 +89,5 @@ export function readIntent(text: string, staff: readonly StaffMember[]): Intent 
   const found = asked ? matchPeople(asked, staff) : [];
   if (found.length === 1) return { kind: "person", person: found[0]! };
   const go = GO.find(([re]) => re.test(t));
-  return go && (/\b(go|open|show|take|see|manage|need|want|schedule|build|lets|import|upload|back|create|make|set)\b/.test(t) || t.split(" ").length <= 2) ? { kind: "go", screen: go[1] } : null;
+  return go && (/\b(go|open|show|take|see|manage|need|want|schedule|build|lets|import|upload|back|create|make|set|close)\b/.test(t) || t.split(" ").length <= 2) ? { kind: "go", screen: go[1] } : null;
 }

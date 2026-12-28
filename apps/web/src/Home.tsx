@@ -3,6 +3,11 @@ import { Talk, type Assistant } from "./Assistant.js";
 import { hrs, shortDate, usd, type WeekView } from "./model.js";
 import { Icon } from "./ui.js";
 
+/** Built from the wireframes and running on sample data until the systems behind them are connected. */
+const MORE = [
+  { title: "Hours and tips", sub: "Close the week", href: "#payday" },
+];
+
 export function Home({ it, view, people, writeups, canCopy, copyWeek, fillWeek, usePlan, newWriteup, startOver, nextWeek }: {
   it: Assistant; view: WeekView; people: number; writeups: { total: number; waiting: number }; nextWeek: LocalDate;
   canCopy: boolean; copyWeek: () => void; fillWeek: () => void; usePlan: (() => void) | null; newWriteup: () => void; startOver: () => void;
@@ -29,6 +34,7 @@ export function Home({ it, view, people, writeups, canCopy, copyWeek, fillWeek, 
         <nav className="tiles" aria-label="Screens">
           {tiles.map((t) => <a key={t.href} href={t.href}><b>{t.title}</b><small className={t.warn ? "warn" : ""}>{t.sub}</small><Icon name="right" /></a>)}
         </nav>
+        <nav className="more" aria-label="More screens">{MORE.map((m) => <a key={m.href} href={m.href}><b>{m.title}</b><small>{m.sub}</small></a>)}</nav>
         <div className="quick" role="group" aria-label="Quick starts">
           {people > 0 ? (
             <>
