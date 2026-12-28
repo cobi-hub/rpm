@@ -123,6 +123,7 @@ function Night({ d, day, setDay, setWho, demo, act, fix }: { fix: (i: Issue) => 
         <div><span>Card tips</span><b>{cents(n.cardCents)}</b><small>From the register</small></div>
         <div><span>Cash tips</span><b>{cents(n.cashCents)}</b><small>Declared</small></div>
       </div>
+      {n.pools.length > 0 && <dl className="facts pools">{n.pools.map((p) => <div key={p.name}><dt>{p.name} pool<small>{p.people} {p.people === 1 ? "person" : "people"}</small></dt><dd>{cents(p.cents)}</dd></div>)}</dl>}
       {issues.length > 0 && <Issues list={issues} demo={demo} act={act} fix={fix} />}
       <div className="scroll"><table className="sheet">
         <thead><tr><th scope="col">Name</th>{points && <th scope="col" className="num">Points</th>}<th scope="col" className="num">Hours</th><th scope="col" className="num extra">Card</th><th scope="col" className="num extra">Cash</th><th scope="col" className="num">Total</th></tr></thead>
@@ -183,6 +184,8 @@ function Rules({ demo, setRules }: { demo: Demo; setRules: (d: Partial<Demo>, la
     <div className="narrow-in">
       <Switch label="Pool tips" note={demo.direct ? "Off. Everyone keeps the tips from their own checks." : "On. Tips go into one pool and are shared out."} on={!demo.direct} onChange={(on) => setRules({ direct: !on }, on ? "Tips are pooled" : "Everyone keeps their own tips")} />
       {demo.direct ? <p>Each person's tips come straight from the checks under their name. People who don't take checks, like runners and hosts, get none this way.</p> : <>
+      <Switch label="Private parties have their own pool" note={demo.events ? "On. A party's service charge goes only to the people who worked it. See Thursday." : "Off. A party's service charge goes into the night's pool."} on={!!demo.events} onChange={(events) => setRules({ events }, events ? "Private parties are separate" : "Private parties join the pool")} />
+      <Switch label="Lunch and dinner are separate" note={demo.meals ? "On. Each meal's tips go to the people who worked it. See Saturday." : "Off. The whole day is one pool."} on={!!demo.meals} onChange={(meals) => setRules({ meals }, meals ? "Lunch and dinner are separate" : "One pool for the day")} />
       <h2>How the pool is split</h2>
       <div className="options">{METHODS.map((m) => <button key={m.id} aria-pressed={m.id === method} onClick={() => setRules({ method: m.id }, m.label)}><b>{m.label}</b><small>{m.sub}</small></button>)}</div>
       {method !== "hours" && <><h2>Points</h2><ul className="dues">{DEMO_ROLES.map((r) => (

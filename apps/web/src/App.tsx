@@ -396,7 +396,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
         </>
       ) : tab === "team" && editPerson ? (
         <Person
-          key={editPerson.id} p={editPerson} view={view} house={house} employees={people.length} writeups={writeups.filter((w) => w.personId === editPerson.id)}
+          key={editPerson.id} p={editPerson} view={view} house={house} employees={people.length} team={people as PersonFile[]} writeups={writeups.filter((w) => w.personId === editPerson.id)}
           edit={() => patch({ draft: draftOf(editPerson) })} save={(p, label) => commit(label, [{ path: `people/${p.id}`, data: p }])}
           writeUp={() => openWriteup({ name: editPerson.name, personId: editPerson.id })}
           openWriteup={(w) => { patch({ writeup: w }); go("writeups"); }}

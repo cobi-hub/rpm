@@ -9,6 +9,15 @@ describe("sample hours and tips", () => {
     for (const method of ["points_x_hours", "hours", "points"] as const)
       for (const n of demoWeek(week, house("nyc"), { method }).nights) expect(n.shares.reduce((s, x) => s + x.totalCents, 0)).toBe(n.cardCents + n.cashCents);
   });
+  it("keeps parties and lunch apart without losing a cent", () => {
+    const d = demoWeek(week, house("nyc"), { events: true, meals: true });
+    for (const n of d.nights) expect(n.shares.reduce((s, x) => s + x.totalCents, 0)).toBe(n.cardCents + n.cashCents);
+    expect(d.nights[3]!.pools.map((p) => p.name)).toEqual(["Dinner", "Private party"]);
+    expect(d.nights[3]!.shares.filter((s) => ["demo-sam", "demo-rui"].includes(s.employeeId)).reduce((n, s) => n + s.totalCents, 0)).toBe(64_000);
+    expect(d.nights[5]!.pools.map((p) => [p.name, p.people])).toEqual([["Dinner", 8], ["Lunch", 1]]);
+    expect(d.nights[5]!.shares.filter((s) => s.employeeId === "demo-lee")).toHaveLength(1);
+    expect(d.nights[0]!.pools).toEqual([]);
+  });
   it("clears every issue in both states, and adds the missing person to the pool", () => {
     for (const place of ["nyc", "la"] as const) {
       let demo: Demo = {};

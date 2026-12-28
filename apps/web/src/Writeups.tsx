@@ -4,10 +4,12 @@ import { newId } from "./App.js";
 import type { Backup, CameraNote } from "./backup.js";
 import { BackupBox } from "./BackupBox.js";
 import { whereabouts, type Whereabouts } from "./cameras.js";
+import { LEVELS, checkWording, ifAgain, nextLevel, onRecord, samplePunches, type Level } from "./fair.js";
+import type { PersonFile } from "./Person.js";
 import { Signed, SignPad } from "./Sign.js";
 import { signedAt, type Signature } from "./signature.js";
 import { whyNot, type Claude } from "./claude.js";
-import { dayDate, localToday, shortDate, type PlaceId } from "./model.js";
+import { clock, dayDate, localToday, shortDate, type PlaceId } from "./model.js";
 import { Icon } from "./ui.js";
 
 /**
@@ -26,6 +28,12 @@ export interface Writeup {
   reason: string;
   what: string;
   expect: string;
+  /** Which warning this is. Older write-ups have none. */
+  level?: Level;
+  /** The handbook rule it broke, in the house's own words. */
+  rule?: string;
+  /** Lines from the schedule, the time clock and their file. */
+  record?: string[];
   /** Older write-ups only: ticked as talked through, before signatures. */
   given?: boolean;
   backup?: Backup[];
@@ -45,7 +53,8 @@ const count = (n: number) => (n === 1 ? "1 write-up" : `${n} write-ups`);
 export function writeupText(w: Writeup, restaurant: string): string {
   const line = "____________________";
   const sig = (x: Signature | undefined) => (x ? `${x.name}, signed ${signedAt(x.at)}` : line);
-  return [`${restaurant}\nEmployee write-up`, `Employee: ${w.name}\nDate: ${dayDate(w.date)}\nReason: ${w.reason || "Not set"}`, `What happened\n${w.what}`, w.expect && `What needs to change\n${w.expect}`,
+  return [`${restaurant}\nEmployee write-up`, `Employee: ${w.name}\nDate: ${dayDate(w.date)}\n${w.level ? `Step: ${w.level}\n` : ""}Reason: ${w.reason || "Not set"}${w.rule ? `\nHandbook rule: ${w.rule}` : ""}`, `What happened\n${w.what}`, w.expect && `What needs to change\n${w.expect}`,
+    w.level && ifAgain(w.level) && `If it happens again\n${ifAgain(w.level)}`, w.record?.length && `On record\n${w.record.join("\n")}`,
     w.backup?.length && `Backup\n${w.backup.map((b) => (b.kind === "link" ? b.url : b.kind === "sample" ? `${b.name} (sample, not real footage)` : b.name)).join("\n")}`,
     `Manager signature: ${sig(w.manager)}`, w.refused ? `Employee refused to sign, ${signedAt(w.refused.at)}. Witness: ${w.refused.witness}` : `Employee signature: ${sig(w.employee)}`].filter(Boolean).join("\n\n");
 }
@@ -75,7 +84,7 @@ export function Writeups({ staff, all, draft, setDraft, claude, restaurant, plac
           <ul className="card roster">
             {all.map((w) => (
               <li key={w.id}><button onClick={() => setDraft(w)}>
-                <span className="who"><b>{w.name}</b><small>{shortDate(w.date)} · {w.reason || "No reason set"}</small></span>
+                <span className="who"><b>{w.name}</b><small>{shortDate(w.date)} · {w.level && `${w.level}, `}{w.reason || "No reason set"}</small></span>
                 <span className={`state ${waiting(w) ? "warn" : "ok"}`}>{stateOf(w)}</span>
               </button></li>
             ))}
@@ -89,7 +98,7 @@ export function Writeups({ staff, all, draft, setDraft, claude, restaurant, plac
 /** What goes on record from the form. Changing the words means signing again, so no signatures come along. */
 /** An area nobody picked is filled in from where the person was working. */
 const settle = (d: WriteupDraft, at: Whereabouts): WriteupDraft => (d.camera && !d.camera.where ? { ...d, camera: { ...d.camera, where: at.area } } : d);
-const asRecord = (d: WriteupDraft): Writeup => ({ id: d.id ?? newId(), personId: d.personId, name: d.name.trim(), date: d.date, reason: d.reason, what: d.what.trim(), expect: d.expect.trim(), ...(d.backup?.length ? { backup: d.backup } : {}), ...(d.camera ? { camera: d.camera } : {}) });
+const asRecord = (d: WriteupDraft): Writeup => ({ id: d.id ?? newId(), personId: d.personId, name: d.name.trim(), date: d.date, reason: d.reason, what: d.what.trim(), expect: d.expect.trim(), ...(d.level ? { level: d.level } : {}), ...(d.rule?.trim() ? { rule: d.rule.trim() } : {}), ...(d.record?.length ? { record: d.record } : {}), ...(d.backup?.length ? { backup: d.backup } : {}), ...(d.camera ? { camera: d.camera } : {}) });
 
 function Signing({ w, existing, last, restaurant, set, save, remove, say }: {
   w: Writeup; existing: Writeup | undefined; /** Whoever signed last as manager, to save typing. */ last: string; restaurant: string;
@@ -104,10 +113,14 @@ function Signing({ w, existing, last, restaurant, set, save, remove, say }: {
       <dl className="facts">
         <div><dt>Employee</dt><dd>{w.name}</dd></div>
         <div><dt>Date</dt><dd>{dayDate(w.date)}</dd></div>
+        {w.level && <div><dt>Step</dt><dd>{w.level}</dd></div>}
         <div><dt>Reason</dt><dd>{w.reason || "Not set"}</dd></div>
+        {w.rule && <div><dt>Handbook rule</dt><dd>{w.rule}</dd></div>}
       </dl>
       <section><h2>What happened</h2><p className="prose">{w.what}</p></section>
       {w.expect && <section><h2>What needs to change</h2><p className="prose">{w.expect}</p></section>}
+      {w.level && ifAgain(w.level) && <section><h2>If it happens again</h2><p>{ifAgain(w.level)}</p></section>}
+      {!!w.record?.length && <section><h2>On record</h2><ul className="plain">{w.record.map((x) => <li key={x}>{x}</li>)}</ul></section>}
       {(existing || w.backup || w.camera) && <section><h2>Backup</h2><BackupBox list={w.backup ?? []} camera={w.camera} date={w.date} signed={w.manager?.at ?? (w.given ? "0" : undefined)} onList={(backup, label) => {
         if (existing) save({ ...w, backup }, label, { ...w, backup, step: "sign" });
         else set({ ...w, backup, step: "sign" });
@@ -157,6 +170,15 @@ function Form({ d, set, staff, all, claude, place, shiftsOn, save, remove }: {
   const at = whereabouts(d.name || "They", d.date, staff.find((p) => p.id === d.personId)?.roles[0]?.roleId, d.date ? shiftsOn(d.date) : [], d.personId);
   const someone = !!d.personId || (!!existing && !existing.personId && !!d.name);
   const known = team.some((p) => p.id === d.personId);
+  const steps = nextLevel(earlier, d.reason, d.date);
+  const level = d.level ?? steps;
+  const person = staff.find((p) => p.id === d.personId) as PersonFile | undefined;
+  const file = onRecord(person?.records ?? [], d.date);
+  const worked = d.personId ? shiftsOn(d.date).filter((s) => s.employeeId === d.personId && s.start.slice(0, 10) === d.date).map((s) => `On the schedule ${shortDate(d.date)}, ${clock(s.start.slice(11, 16))} to ${clock(s.end.slice(11, 16))}`) : [];
+  const offered = [...new Set([...worked, ...file.lines, ...samplePunches(d.personId, d.date), ...(d.record ?? [])])];
+  const rules = [...new Set(all.filter((w) => w.rule && w.reason === d.reason).map((w) => w.rule!))];
+  const wording = checkWording(`${d.what}\n${d.expect}`);
+  const full = (): WriteupDraft => ({ ...settle(d, at), level });
   const ok = someone && reasons.includes(d.reason) && !!d.what.trim() && !!d.date;
 
   const tidyUp = async () => {
@@ -180,14 +202,14 @@ function Form({ d, set, staff, all, claude, place, shiftsOn, save, remove }: {
       e.preventDefault();
       setTried(true);
       if (!ok) return;
-      set({ ...asRecord(settle(d, at)), step: "sign" });
+      set({ ...asRecord(full()), step: "sign" });
       scrollTo(0, 0);
     }}>
       <div className="pair">
         <label className="field">Who
           <select id="w-who" value={d.personId ?? ""} aria-invalid={tried && !someone} onChange={(e) => {
             const p = team.find((x) => x.id === e.target.value);
-            if (p) set({ ...d, name: p.name, personId: p.id });
+            if (p) { const { record: _record, ...rest } = d; set({ ...rest, name: p.name, personId: p.id }); }
           }}>
             <option value="" disabled>{existing && someone && !d.personId ? d.name : "Choose a person"}</option>
             {d.personId && !known && <option value={d.personId}>{d.name}</option>}
@@ -205,6 +227,15 @@ function Form({ d, set, staff, all, claude, place, shiftsOn, save, remove }: {
         {tried && !reasons.includes(d.reason) && <small className="bad">Choose a reason.</small>}
         <p className="note">Draft list. To do: ask Jen which reasons are acceptable in each state.</p>
       </fieldset>
+      <fieldset><legend>Step</legend>
+        <div className="reasons">{LEVELS.map((l) => <button type="button" key={l} aria-pressed={level === l} onClick={() => set({ ...d, level: l })}>{l}</button>)}</div>
+        {someone && d.reason && <p className="note">{steps === "Verbal warning" ? `Nothing for this reason in the last year, so it starts with a verbal warning.` : `${steps} comes next, from what's already on file for this reason.`}</p>}
+        {(level === "Suspension" || level === "Termination") && <p className="note warn">Talk to Jen before you give this one.</p>}
+      </fieldset>
+      <label className="field"><span>Handbook rule it broke <small>optional</small></span>
+        <input id="w-rule" autoComplete="off" list="w-rules" placeholder="Attendance and punctuality" value={d.rule ?? ""} onChange={(e) => set({ ...d, rule: e.target.value })} />
+        <datalist id="w-rules">{rules.map((x) => <option key={x} value={x} />)}</datalist>
+      </label>
       <label className="field">What happened
         <textarea id="w-what" rows={5} value={d.what} onChange={(e) => set({ ...d, what: e.target.value })} />
         {tried && !d.what.trim() && <small className="bad">Say what happened.</small>}
@@ -219,6 +250,15 @@ function Form({ d, set, staff, all, claude, place, shiftsOn, save, remove }: {
       <label className="field"><span>What needs to change <small>optional</small></span>
         <textarea id="w-expect" rows={3} value={d.expect} onChange={(e) => set({ ...d, expect: e.target.value })} />
       </label>
+      {(d.what.trim().length > 15 || wording.length > 0) && <section className="wording" aria-live="polite">
+        <h3>Wording check</h3>
+        {wording.map((n) => <p key={n.kind}><b>{n.words.map((x) => `“${x}”`).join(", ")}.</b> {n.kind === "opinion" ? "This can read as an opinion. Say what you saw, with the time." : "This may be about something the law protects, like sick time or a complaint. It can't count against anyone, so ask Jen first."}</p>)}
+        {!wording.length && <p>No opinions or protected subjects spotted. Read it once more yourself.</p>}
+      </section>}
+      {someone && <fieldset><legend>Attach from their record</legend>
+        <div className="ticks">{offered.map((x) => <label className="tick" key={x}><input type="checkbox" checked={!!d.record?.includes(x)} onChange={(e) => set({ ...d, record: e.target.checked ? [...(d.record ?? []), x] : d.record!.filter((y) => y !== x) })} />{x}</label>)}</div>
+        <p className="note">{!offered.length && "Nothing in the last 90 days. "}{file.leftOut > 0 && `${file.leftOut} excused ${file.leftOut === 1 ? "day was" : "days were"} left out, because excused time can't count against anyone. `}Late clock-ins will show up here by themselves once your time clock is connected.</p>
+      </fieldset>}
       <fieldset><legend>Is there backup?</legend>
         <BackupBox list={d.backup ?? []} camera={settle(d, at).camera} date={d.date} because={d.camera?.where && d.camera.where !== at.area ? "" : at.because} signed={undefined} onList={(backup) => latest.current(backup)}
           onCamera={(camera) => { const { camera: _old, ...rest } = d; set(camera ? { ...rest, camera } : rest); }} />
@@ -226,7 +266,7 @@ function Form({ d, set, staff, all, claude, place, shiftsOn, save, remove }: {
       <div className="row">
         {existing && <button type="button" className="danger" onClick={() => remove(existing)}>Delete</button>}
         <button type="button" className="secondary" onClick={() => set(null)}>Cancel</button>
-        {someone && !existing?.manager && <button type="button" className="secondary" onClick={() => save(asRecord(settle(d, at)), `Draft for ${d.name} saved`, null)}>Save draft</button>}
+        {someone && !existing?.manager && <button type="button" className="secondary" onClick={() => save(asRecord(full()), `Draft for ${d.name} saved`, null)}>Save draft</button>}
         <button className="primary" type="submit">Continue to sign</button>
       </div>
     </form>

@@ -5,6 +5,7 @@ import { DAY, PART_NAMES, dayDate, hrs, localToday, roleName, shortDate, span, u
 import { DAY_HOURS, asDays, banks, isManager } from "./leave.js";
 import faces from "./faces.png";
 import { facePosition } from "./faces.js";
+import { othersPay, reliability, samplePay, sinceRaise } from "./history.js";
 import { isPhoto, readPhoto } from "./photo.js";
 import { Pay, money, rateOf, tippedAs } from "./Team.js";
 import { Icon, Panel } from "./ui.js";
@@ -86,6 +87,8 @@ export function needs(p: PersonFile, scheduled: number, weekBuilt: boolean, writ
   }
   if (p.wants && weekBuilt && scheduled < p.wants * 60) out.push(`Asked for ${p.wants} hours and has ${hrs(scheduled)} this week.`);
   if (p.roles.some((r) => !rateOf(r))) out.push("Their pay isn't on file.");
+  const wait = sinceRaise(p, today);
+  if (p.active && wait !== null && wait >= 12) out.push(`Pay hasn't changed in ${wait} months. Time to look at a raise.`);
   const waiting = writeups.filter(unsigned).length;
   if (waiting) out.push(waiting === 1 ? "One write-up still needs a signature." : `${waiting} write-ups still need a signature.`);
   return out;
@@ -136,8 +139,8 @@ function GuestRating({ p }: { p: PersonFile }) {
   );
 }
 
-export function Person({ p, view, writeups, house, employees, edit, save, writeUp, openWriteup }: {
-  p: PersonFile; view: WeekView; writeups: Writeup[]; house: Location; employees: number; edit: () => void; save: (p: PersonFile, label: string) => void; writeUp: () => void; openWriteup: (w: Writeup) => void;
+export function Person({ p, view, writeups, house, employees, team, edit, save, writeUp, openWriteup }: {
+  p: PersonFile; view: WeekView; writeups: Writeup[]; house: Location; employees: number; team: readonly PersonFile[]; edit: () => void; save: (p: PersonFile, label: string) => void; writeUp: () => void; openWriteup: (w: Writeup) => void;
 }) {
   const [photoNote, setPhotoNote] = useState("");
   const today = localToday();
@@ -145,6 +148,9 @@ export function Person({ p, view, writeups, house, employees, edit, save, writeU
   const shifts = view.week.shifts.filter((s) => s.employeeId === p.id).sort((a, b) => a.start.localeCompare(b.start));
   const pay = recordsOf(p, "pay");
   const year = recordsOf(p, "attendance").filter((r) => r.date > addDays(today, -365));
+  const others = othersPay(p, team);
+  const paid = samplePay(p);
+  const steady = reliability(p, team, today);
   const add = (what: string) => <button className="link" onClick={edit}>Add {what}</button>;
   const todo = needs(p, m?.worked ?? 0, view.week.shifts.length > 0, writeups, today);
   const records = (next: FileRecord[], label: string) => save({ ...p, records: next }, label);
@@ -200,7 +206,14 @@ export function Person({ p, view, writeups, house, employees, edit, save, writeU
             <dl className="facts">
               {p.roles.map((r) => <div key={r.roleId}><dt>{roleName(r.roleId)}</dt><dd>{rateOf(r) ? `$${money(rateOf(r))} an hour` : add("pay")}<small>{tippedAs(r) ? "Tipped" : "Not tipped"}</small></dd></div>)}
               {pay.map((r) => <div key={r.id}><dt>{long(r.date)}</dt><dd>{r.what}</dd></div>)}
+              {others && <div><dt>Others in this position</dt><dd>${money(others.cents)} an hour<small>Average of {others.count}</small></dd></div>}
             </dl>
+            <button className="link" onClick={edit}>Change pay</button>
+          </section>
+          <section>
+            <h2>What they've made</h2>
+            {paid ? <><table className="sheet"><thead><tr><th scope="col" /><th scope="col" className="num">Hours</th><th scope="col" className="num">Wages</th><th scope="col" className="num">Tips</th><th scope="col" className="num">An hour</th></tr></thead><tbody>{paid.map((x) => <tr key={x.label}><th scope="row">{x.label}</th><td className="num">{x.hours.toLocaleString("en-US")}</td><td className="num">{usd(x.wages)}</td><td className="num">{x.tips ? usd(x.tips) : "–"}</td><td className="num"><b>${money(Math.round((x.wages + x.tips) / x.hours))}</b></td></tr>)}</tbody></table><span className="badge">Sample until your time clock and payroll are connected</span></>
+              : <p className="note">Hours, wages and tips fill in here once your time clock and payroll are connected.</p>}
           </section>
           <TimeOff p={p} house={house} employees={employees} save={save} />
           <section>
@@ -210,7 +223,7 @@ export function Person({ p, view, writeups, house, employees, edit, save, writeU
           </section>
           {SECTIONS.map((s) => (
             <Records key={s.kind} s={s} intro={s.kind === "review" && p.roles.some((r) => SERVES.test(roleName(r.roleId))) ? <GuestRating p={p} /> : undefined} list={recordsOf(p, s.kind)} today={today}
-              summary={s.kind === "attendance" && year.length ? `Last 12 months: ${year.filter((r) => /^late/i.test(r.what)).length} late, ${year.filter((r) => /call/i.test(r.what)).length} call-outs, ${year.filter((r) => /no.?show/i.test(r.what)).length} no-shows.` : ""}
+              summary={s.kind === "attendance" && year.length ? `Last 12 months: ${year.filter((r) => /^late/i.test(r.what)).length} late, ${year.filter((r) => /call/i.test(r.what)).length} call-outs, ${year.filter((r) => /no.?show/i.test(r.what)).length} no-shows.${steady.others === null ? "" : ` Late or missed without an excuse: ${steady.own}. Others in this position average ${steady.others.toFixed(1)}.`} Excused days never count.` : ""}
               add={(r) => records([...(p.records ?? []), r], `${r.what} added`)} remove={(r) => records((p.records ?? []).filter((x) => x.id !== r.id), `${r.what} removed`)} />
           ))}
           <section>
@@ -218,7 +231,6 @@ export function Person({ p, view, writeups, house, employees, edit, save, writeU
             {p.notes ? <p className="prose">{p.notes}</p> : add("a note")}
           </section>
         </div>
-        <p className="note">Hours worked, tips, pay statements and on-time rate will fill in here once a time clock and payroll are connected.</p>
       </main>
     </>
   );

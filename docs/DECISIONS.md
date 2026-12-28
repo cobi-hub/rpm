@@ -106,3 +106,16 @@ Cobi asked for the original wireframes to be worked into the app, with dummy inf
 - Open for Jen: the amounts, carrying unused days into the next year (not built), and head count across all restaurants (the app only counts this team, which matters at 100 employees in New York).
 - Cobi: reviews are two things. Guest ratings come from surveys in the reservation system, mostly for captains and servers. Manager reviews record who sat down with them, what they were told and what to work on.
 - Only the made-up team shows a made-up guest rating. Real people show nothing until a reservation system is connected.
+
+## What the wireframes had (Dec 28, 2026)
+
+Cobi asked for the original wireframes to be pulled in. These were missing or cut down, and are now in.
+
+- Write-ups have a step: verbal, written, final, suspension, termination. The app suggests the next one from write-ups for the same reason in the last year, and never suggests past a final warning (`fair.ts`). Jen has to confirm the steps.
+- Attendance from the last 90 days can be attached. Excused days and time off are never offered. The wording check points at opinions and protected subjects. It only points, it never blocks, and it can miss things.
+- Staff reach HR by video, phone or in writing. A call is recorded only if everyone agrees, in every state. Captions, translation and the list of who opened a case are samples.
+- Look ahead shows the week by day. Holidays, projected sales and staff cost come from the app. Weather, bookings, events and each day's part of the week are samples.
+- The person's file compares pay and late days only with others in the same position, and says when pay hasn't changed in 12 months. Hours and tips over time are samples for the made-up team only.
+- Tips: private parties and lunch can each have their own pool. Both are off until switched on.
+- Hiring shows made-up nearby pay, and has the application on the iPad. Nothing typed, photographed or scanned there is kept. Candidates are still never ranked. The nine notices follow the New York wireframe, and Jen has to confirm them for each state.
+- Still not built: general manager sign-off on a write-up, real explainer videos, chasing a past employer for a reference.

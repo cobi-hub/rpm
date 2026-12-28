@@ -5,6 +5,7 @@ import { Avatar, type PersonFile } from "./Person.js";
 import { BLANK_BUDGET, fitTemplate, hasLunch, isBlank, openShifts, moreSuggestions, positionId, withLunch, withPositions, withoutLunch, type Position } from "./positions.js";
 import { looksOff } from "./odd.js";
 import { POS, lastFullWeek } from "./pos.js";
+import { DayAhead } from "./DayAhead.js";
 import { HISTORY, holidaysIn, project, timeOfYear, type HistoryId, type Sales } from "./sales.js";
 import { newId } from "./App.js";
 import { money, rateOf } from "./Team.js";
@@ -98,7 +99,7 @@ export function Budget({ planId, setPlanId, plan, hasSecond, weekStart, staff, o
         </div>
       </section>
       <main className="wrap">
-        <SalesPanel sales={sales} saved={saved} sample={sample} save={saveSales} weekStart={weekStart} budgetCents={cost.hourlyCents} />
+        <SalesPanel sales={sales} saved={saved} sample={sample} save={saveSales} weekStart={weekStart} budgetCents={cost.hourlyCents} byDay={cost.byDay} />
         <div className="section-head"><h2>People each day</h2><b className="sum">{usd(cost.hourlyCents)}<small> a week{other ? diff === 0 ? `, same as the ${otherName}` : `, ${usd(Math.abs(diff))} ${diff > 0 ? "more" : "less"} than the ${otherName}` : ""}</small></b></div>
         <div className="card scroll">
           <table className="budget">
@@ -159,7 +160,7 @@ export function Budget({ planId, setPlanId, plan, hasSecond, weekStart, staff, o
 const AHEAD = 6;
 
 /** What came in, what's likely next, and what this budget would be as a share of it. */
-function SalesPanel({ sales, saved, sample, save, weekStart, budgetCents }: { sales: Sales; saved: Sales; sample: ReadonlySet<LocalDate>; save: (s: Sales, label: string) => void; weekStart: LocalDate; budgetCents: number }) {
+function SalesPanel({ sales, saved, sample, save, weekStart, budgetCents, byDay }: { byDay: readonly number[]; sales: Sales; saved: Sales; sample: ReadonlySet<LocalDate>; save: (s: Sales, label: string) => void; weekStart: LocalDate; budgetCents: number }) {
   const [more, setMore] = useState(false);
   const done = lastFullWeek();
   const next = project(sales, weekStart);
@@ -206,6 +207,7 @@ function SalesPanel({ sales, saved, sample, save, weekStart, budgetCents }: { sa
               );
             })}</tbody>
           </table></div>
+          <DayAhead week={weekStart} cents={next.cents} staff={byDay} />
         </>
       )}
       <button className="link" aria-expanded={more} onClick={() => setMore(!more)}>{more ? "Hide past weeks" : "See past weeks"}</button>

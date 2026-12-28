@@ -11,6 +11,10 @@ export interface Demo {
   /** Some houses don't pool: everyone keeps the tips from their own checks. */
   direct?: boolean;
   method?: TipMethod;
+  /** A private party's service charge goes only to the people who worked it. */
+  events?: boolean;
+  /** Lunch and dinner each have their own pool. */
+  meals?: boolean;
   points?: Record<string, number>;
 }
 export type Act = (id: string, value: string | null, label: string) => void;
@@ -82,12 +86,16 @@ export interface Issue {
 }
 /** A typed clock-out as a moment. Early hours belong to the morning after. */
 export const clockOut = (date: LocalDate, hhmm: string) => at(hhmm < "10:00" ? addDays(date, 1) : date, hhmm);
+/** Made up: Thursday had a private party, and Saturday was open for lunch. */
+const PARTY = { day: 3, cents: 64_000, staff: ["demo-sam", "demo-rui"] };
+const LUNCH = { day: 5, card: 21_800, cash: 900 };
+export interface Pool { name: string; cents: number; people: number }
 export interface DemoWeek {
   week: LocalDate;
   punches: Punch[];
   issues: Issue[];
   open: Issue[];
-  nights: { date: LocalDate; cardCents: number; cashCents: number; shares: TipShare[]; open: number }[];
+  nights: { date: LocalDate; cardCents: number; cashCents: number; shares: TipShare[]; /** More than one only when the house keeps separate pools. */ pools: Pool[]; open: number }[];
   people: { id: string; scheduled: number; worked: number; overtime: number; wagesCents: number; tipsCents: number; open: number }[];
   scheduledMinutes: number;
   workedMinutes: number;
@@ -109,6 +117,18 @@ function ownTips(date: LocalDate, card: number, cash: number, minutes: Map<strin
   if (!anaUnderTheo) return own;
   const ana = own.find((s) => s.employeeId === "demo-ana")!;
   return own.filter((s) => s !== ana).map((s) => (s.employeeId === "demo-theo" ? { ...s, ccCents: s.ccCents + ana.ccCents, cashCents: s.cashCents + ana.cashCents, totalCents: s.totalCents + ana.totalCents } : s));
+}
+
+/** One line a person, even when they shared in two pools that day. */
+function merged(shares: readonly TipShare[]): TipShare[] {
+  const out = new Map<string, TipShare>();
+  for (const s of shares) {
+    const o = out.get(s.employeeId);
+    const total = s.totalCents + (o?.totalCents ?? 0);
+    const minutes = s.minutes + (o?.minutes ?? 0);
+    out.set(s.employeeId, o ? { ...s, minutes, weight: s.weight + o.weight, ccCents: s.ccCents + o.ccCents, cashCents: s.cashCents + o.cashCents, totalCents: total, tipsPerHourCents: minutes ? Math.round((total * 60) / minutes) : 0 } : s);
+  }
+  return [...out.values()];
 }
 
 const between = (a: string, b: string) => toMinutes(b) - toMinutes(a);
@@ -150,12 +170,33 @@ export function demoWeek(week: LocalDate, house: Location, demo: Demo): DemoWeek
     const date = addDays(week, n);
     const minutes = new Map<string, number>();
     for (const p of list) if (p.date === date && !(p.id === "ana2" && !demo.direct && !chosen("ana"))) minutes.set(p.personId, (minutes.get(p.personId) ?? 0) + between(p.start, p.end ?? p.to));
-    if (demo.direct) return { date, cardCents: card, cashCents: cash, shares: ownTips(date, card, cash, minutes, n === 2 && !chosen("ana")), open: open.filter((i) => i.date === date).length };
-    const { shares } = allocateTipPool({
-      poolId: date, ccTipsCents: card, cashTipsCents: cash, method: demo.method ?? "points_x_hours", roles,
-      participants: [...minutes].map(([employeeId, m]) => ({ employeeId, roleId: demoPerson(employeeId).roles[0]!.roleId, minutes: m })),
-    });
-    return { date, cardCents: card, cashCents: cash, shares, open: open.filter((i) => i.date === date).length };
+    if (demo.direct) return { date, cardCents: card, cashCents: cash, shares: ownTips(date, card, cash, minutes, n === 2 && !chosen("ana")), pools: [], open: open.filter((i) => i.date === date).length };
+    const split = (name: string, ccTipsCents: number, cashTipsCents: number, who: ReadonlyMap<string, number>) => ({ name, cents: ccTipsCents + cashTipsCents, people: who.size, ...allocateTipPool({
+      poolId: `${date}-${name}`, ccTipsCents, cashTipsCents, method: demo.method ?? "points_x_hours", roles,
+      participants: [...who].map(([employeeId, m]) => ({ employeeId, roleId: demoPerson(employeeId).roles[0]!.roleId, minutes: m })),
+    }) });
+    const pools: ReturnType<typeof split>[] = [];
+    let [cardLeft, cashLeft] = [card, cash];
+    if (demo.events && n === PARTY.day) {
+      const party = new Map(PARTY.staff.map((id) => [id, minutes.get(id)!]));
+      for (const id of PARTY.staff) minutes.delete(id);
+      pools.push(split("Private party", PARTY.cents, 0, party));
+      cardLeft -= PARTY.cents;
+    }
+    if (demo.meals && n === LUNCH.day) {
+      const lunch = new Map<string, number>();
+      for (const p of list) if (p.date === date && p.start.slice(11, 13) < "15") {
+        const m = between(p.start, p.end ?? p.to);
+        lunch.set(p.personId, (lunch.get(p.personId) ?? 0) + m);
+        const rest = minutes.get(p.personId)! - m;
+        if (rest > 0) minutes.set(p.personId, rest); else minutes.delete(p.personId);
+      }
+      pools.push(split("Lunch", LUNCH.card, LUNCH.cash, lunch));
+      cardLeft -= LUNCH.card;
+      cashLeft -= LUNCH.cash;
+    }
+    pools.unshift(split("Dinner", cardLeft, cashLeft, minutes));
+    return { date, cardCents: card, cashCents: cash, shares: merged(pools.flatMap((p) => p.shares)), pools: pools.length > 1 ? pools.map(({ name, cents, people }) => ({ name, cents, people })) : [], open: open.filter((i) => i.date === date).length };
   });
   const people = DEMO_PEOPLE.map((p) => {
     const w = actual.byEmployee.find((x) => x.employeeId === p.id)!;

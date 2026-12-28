@@ -492,6 +492,21 @@ main.narrow-in { max-width: 860px; margin-inline: auto; } .hero:has(+ .narrow-in
 .ipad .setup { padding-top: 44px; padding-bottom: 40px; } .ipad h1 { font-size: clamp(32px, 5vw, 48px); margin-bottom: 26px; } .tick small { display: block; } .needs { margin-top: 14px; color: var(--hot); font-weight: 600; text-align: right; }
 @media (pointer: coarse) { .ipad-stage { padding: env(safe-area-inset-top) 0 0; gap: 0; background: #fff; } .ipad-bar { width: 100%; padding: 6px 20px; font-size: 14px; background: var(--tint); } .ipad { flex: 1; width: 100%; height: auto; min-height: 0; padding: 0; border-radius: 0; box-shadow: none; } .ipad-page { border-radius: 0; } }
 
+/* What the wireframes had */
+.wording { padding: 16px 18px; border-radius: 16px; background: var(--tint); display: grid; gap: 8px; } .wording h3, .wording p { margin: 0; } .wording p { font-size: 15px; }
+.phone-body section > small:first-child { display: block; } .file .badge { display: inline-block; margin-top: 10px; border-radius: 14px; } .file .sheet th:first-child { padding-left: 0; } .file .sheet td:last-child, .file .sheet th:last-child { padding-right: 0; }
+.phone .row button { white-space: normal; line-height: 1.2; } .alerting b { color: var(--hot); }
+.pools { max-width: 420px; margin: 0 0 24px; } .pools small { display: block; }
+.narrow-in .switch + .switch { margin-top: 0; }
+.said-rows { margin: 14px 0; } .said-rows > div { display: grid; grid-template-columns: 52px 1fr 1fr; gap: 16px; padding: 14px 0; border-top: 1px solid var(--line); } .said-rows small { color: var(--dim); }
+.stack { display: grid; gap: 8px; margin-top: 18px; } .stack .link { justify-self: center; }
+.call-top { display: flex; justify-content: space-between; align-items: center; } .rec { color: var(--hot); font-weight: 600; } .rec::before { content: "● "; }
+.call-faces { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0; } .call-faces span { display: grid; place-items: center; height: 130px; border-radius: 20px; background: #1d1d1f; color: #fff; font-size: 22px; font-weight: 600; }
+.captions { min-height: 260px; } .captions p { margin: 0 0 10px; } .captions small { display: block; color: var(--dim); } .captions i { display: block; font-style: normal; color: var(--dim); font-size: 15px; }
+.statement h3 { margin: 22px 0 4px; } .statement .facts > div:last-child { font-weight: 600; }
+.explain { margin: 16px 0; padding: 14px 18px; border-radius: 16px; background: var(--tint); } .explain summary { cursor: pointer; font-weight: 600; min-height: 28px; } .explain p { margin: 8px 0; } .explain small { color: var(--dim); }
+.dayahead { margin-top: 36px; } .dayahead .section-head { flex-wrap: wrap; gap: 8px 16px; } .dayahead h3 { margin-top: 24px; } .file .sheet { width: 100%; } .file .sheet th, .file .sheet td { padding-inline: 4px; }
+
 @keyframes menu-in { from { opacity: 0; transform: scale(.94) translateY(-6px); } }
 
 /* iPhone */
@@ -561,4 +576,5 @@ main.narrow-in { max-width: 860px; margin-inline: auto; } .hero:has(+ .narrow-in
   .ahead { min-width: 0; font-size: 15px; } .ahead th:nth-child(2), .ahead td:nth-child(2) { display: none; } .ahead th, .ahead td { padding-right: 6px; } .ahead select { padding: 0 6px; font-size: 14px; }
   .budget .every { padding-inline: 2px; }
 }
+@media (max-width: 819px) { .dayahead .sheet { font-size: 14px; } .dayahead .sheet th, .dayahead .sheet td { padding-inline: 4px; white-space: normal; } .dayahead .sheet td { white-space: nowrap; } .file .sheet { font-size: 14px; } .file .sheet th, .file .sheet td { padding-inline: 3px; } .said-rows > div { grid-template-columns: 1fr; gap: 4px; } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
