@@ -384,6 +384,8 @@ textarea { font: inherit; font-weight: 400; font-size: 17px; color: inherit; wid
 .mini .seg { display: flex; } .mini .seg button { flex: 1; min-height: 40px; padding: 0 4px; font-size: 14px; }
 .stand-in { background-size: 800% 400%; }
 .facts .week { display: inline-flex; }
+.bank { padding: 10px 0 14px; } .bank > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; } .bank b { font-size: 24px; letter-spacing: -.03em; } .bank > div span { color: var(--dim); font-size: 15px; text-align: right; } .bank-bar { display: block; height: 6px; margin: 8px 0 6px; border-radius: 99px; background: var(--tint); overflow: hidden; } .bank-bar i { display: block; height: 100%; border-radius: 99px; background: var(--ink); }
+.file h3 { font-size: 16px; margin: 14px 0 6px; } .rating { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; } .rating > b { font-size: 40px; letter-spacing: -.04em; line-height: 1; } .rating small { display: block; } .talked { display: block; margin-top: 8px; font-size: 15px; overflow-wrap: anywhere; } .talked i { display: block; font-style: normal; color: var(--dim); font-size: 14px; } .mini textarea { width: 100%; font-weight: 400; }
 .lines li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; }
 .lines li > button:not(.remove), .lines li > span { flex: 1; text-align: left; } .lines b { display: block; font-weight: 500; }
 .remove { width: 44px; height: 44px; display: grid; place-items: center; color: var(--edge); } .remove .icon { width: 16px; }

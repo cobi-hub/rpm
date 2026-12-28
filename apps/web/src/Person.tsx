@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react";
-import { addDays, dateOf, type LocalDate, type StaffMember } from "@rpm/core";
+import { LOCAL_MINIMUM_WAGES, addDays, dateOf, type LocalDate, type Location, type StaffMember } from "@rpm/core";
 import { newId } from "./App.js";
 import { DAY, PART_NAMES, dayDate, hrs, localToday, roleName, shortDate, span, usd, type WeekView } from "./model.js";
+import { DAY_HOURS, asDays, banks, isManager } from "./leave.js";
 import faces from "./faces.png";
 import { facePosition } from "./faces.js";
 import { isPhoto, readPhoto } from "./photo.js";
@@ -9,7 +10,7 @@ import { Pay, money, rateOf, tippedAs } from "./Team.js";
 import { Icon, Panel } from "./ui.js";
 import { stateOf, waiting as unsigned, type Writeup } from "./Writeups.js";
 
-export type RecordKind = "pay" | "attendance" | "document" | "certification" | "review" | "commendation" | "equipment";
+export type RecordKind = "pay" | "attendance" | "document" | "certification" | "review" | "commendation" | "equipment" | "leave";
 export interface FileRecord {
   id: string;
   kind: RecordKind;
@@ -19,10 +20,12 @@ export interface FileRecord {
   /** Which part of a grouped section it belongs to, such as Uniform. */
   group?: string;
   expires?: LocalDate;
-}
-export interface Leave {
-  earned: number;
-  used: number;
+  /** Hours of time off. */
+  hours?: number;
+  /** A sit-down with a manager: who, what was said, and what to work on. */
+  by?: string;
+  said?: string;
+  work?: string;
 }
 /** Everything the restaurant keeps about someone, beyond what the schedule needs. */
 export interface PersonFile extends StaffMember {
@@ -35,14 +38,17 @@ export interface PersonFile extends StaffMember {
   /** Hours a week they asked for. The most they can be given is maxWeeklyHours. */
   wants?: number;
   records?: FileRecord[];
-  leave?: { vacation: Leave; sick: Leave };
+  /** Set when their position's name doesn't say whether they're a manager. */
+  manager?: boolean;
+  /** Days off a year. Typed for managers only, everyone else's come from the law. */
+  daysGiven?: number;
 }
 
-const SECTIONS: { kind: RecordKind; title: string; add: string; what: string; ideas: readonly string[]; statuses?: readonly string[]; expires?: boolean; groups?: Readonly<Record<string, readonly string[]>> }[] = [
+const SECTIONS: { kind: RecordKind; title: string; add: string; what: string; ideas: readonly string[]; statuses?: readonly string[]; expires?: boolean; talk?: boolean; groups?: Readonly<Record<string, readonly string[]>> }[] = [
   { kind: "attendance", title: "Attendance", add: "Create action", what: "What happened", ideas: ["Late", "Called out, excused", "Called out, no excuse", "No-show"] },
   { kind: "document", title: "Documents", add: "Add a document", what: "Document", ideas: ["Offer letter", "I-9", "W-4", "Pay notice", "Tip-credit notice", "Handbook", "Direct deposit"], statuses: ["Complete", "Signed", "Missing"] },
   { kind: "certification", title: "Certifications", add: "Add a certification", what: "Certification", ideas: ["Food handler", "Alcohol service", "Food protection manager"], expires: true },
-  { kind: "review", title: "Reviews", add: "Add a review", what: "Review", ideas: ["Annual review", "90-day review"], statuses: ["Signed", "Not signed yet"] },
+  { kind: "review", title: "Reviews", add: "Add a manager review", what: "Kind of review", ideas: ["Sit-down", "90-day review", "Annual review"], statuses: ["Not signed yet", "Signed"], talk: true },
   { kind: "commendation", title: "Commendations", add: "Add a commendation", what: "What for", ideas: ["Named by a guest", "Covered a shift", "Trained someone"] },
   { kind: "equipment", title: "Loaned company property", add: "Add an item", what: "Item", ideas: [], statuses: ["On loan", "Returned"], groups: { Computers: ["Laptop", "iPad", "Phone"], Uniform: ["Jacket", "Shirt", "Apron"], Keys: ["Door key", "Key card", "Office key"], Equipment: ["Wine key", "Radio", "Card reader"] } },
 ];
@@ -114,8 +120,24 @@ export function PersonCard({ p, view, onClose }: { p: PersonFile; view: WeekView
   );
 }
 
-export function Person({ p, view, writeups, edit, save, writeUp, openWriteup }: {
-  p: PersonFile; view: WeekView; writeups: Writeup[]; edit: () => void; save: (p: PersonFile, label: string) => void; writeUp: () => void; openWriteup: (w: Writeup) => void;
+/** Guests rate the people who look after a table. */
+const SERVES = /\b(captain|server|waiter|waitress|bartender|sommelier)\b/i;
+/** From guest surveys. Only the made-up team gets a made-up rating. A real person never does. */
+function GuestRating({ p }: { p: PersonFile }) {
+  const sample = p.id.startsWith("sample-");
+  const n = [...p.id].reduce((a, c) => a + c.charCodeAt(0), 0);
+  return (
+    <>
+      <h3>From guests</h3>
+      {sample ? <><div className="rating"><b>{(4.3 + (n % 7) / 10).toFixed(1)}</b><span>out of 5<small>{18 + (n % 40)} surveys, last 90 days</small></span></div><span className="badge">Sample until your reservation system is connected</span></>
+        : <p className="note">Their rating from guest surveys fills in by itself once your reservation system is connected.</p>}
+      <h3>From managers</h3>
+    </>
+  );
+}
+
+export function Person({ p, view, writeups, house, employees, edit, save, writeUp, openWriteup }: {
+  p: PersonFile; view: WeekView; writeups: Writeup[]; house: Location; employees: number; edit: () => void; save: (p: PersonFile, label: string) => void; writeUp: () => void; openWriteup: (w: Writeup) => void;
 }) {
   const [photoNote, setPhotoNote] = useState("");
   const today = localToday();
@@ -180,14 +202,14 @@ export function Person({ p, view, writeups, edit, save, writeUp, openWriteup }: 
               {pay.map((r) => <div key={r.id}><dt>{long(r.date)}</dt><dd>{r.what}</dd></div>)}
             </dl>
           </section>
-          <TimeOff p={p} save={save} />
+          <TimeOff p={p} house={house} employees={employees} save={save} />
           <section>
             <h2>Write-ups</h2>
             {writeups.length ? <ul className="lines">{writeups.map((w) => <li key={w.id}><button onClick={() => openWriteup(w)}><b>{w.reason || "Write-up"}</b><small className={unsigned(w) ? "warn" : ""}>{long(w.date)}, {stateOf(w).toLowerCase()}</small></button></li>)}</ul> : <p className="note">None on record.</p>}
             <button className="link" onClick={writeUp}>Write up</button>
           </section>
           {SECTIONS.map((s) => (
-            <Records key={s.kind} s={s} list={recordsOf(p, s.kind)} today={today}
+            <Records key={s.kind} s={s} intro={s.kind === "review" && p.roles.some((r) => SERVES.test(roleName(r.roleId))) ? <GuestRating p={p} /> : undefined} list={recordsOf(p, s.kind)} today={today}
               summary={s.kind === "attendance" && year.length ? `Last 12 months: ${year.filter((r) => /^late/i.test(r.what)).length} late, ${year.filter((r) => /call/i.test(r.what)).length} call-outs, ${year.filter((r) => /no.?show/i.test(r.what)).length} no-shows.` : ""}
               add={(r) => records([...(p.records ?? []), r], `${r.what} added`)} remove={(r) => records((p.records ?? []).filter((x) => x.id !== r.id), `${r.what} removed`)} />
           ))}
@@ -202,7 +224,7 @@ export function Person({ p, view, writeups, edit, save, writeUp, openWriteup }: 
   );
 }
 
-function Records({ s, list, summary, today, add, remove }: { s: (typeof SECTIONS)[number]; list: FileRecord[]; summary: string; today: LocalDate; add: (r: FileRecord) => void; remove: (r: FileRecord) => void }) {
+function Records({ s, intro, list, summary, today, add, remove }: { s: (typeof SECTIONS)[number]; intro?: ReactNode; list: FileRecord[]; summary: string; today: LocalDate; add: (r: FileRecord) => void; remove: (r: FileRecord) => void }) {
   const [open, setOpen] = useState(false);
   const [what, setWhat] = useState("");
   const [date, setDate] = useState(today);
@@ -210,13 +232,15 @@ function Records({ s, list, summary, today, add, remove }: { s: (typeof SECTIONS
   const ideas = s.groups?.[group] ?? s.ideas;
   const [status, setStatus] = useState(s.statuses?.[0] ?? "");
   const [expires, setExpires] = useState("");
+  const [talk, setTalk] = useState({ by: "", said: "", work: "" });
   return (
     <section>
       <h2>{s.title}</h2>
+      {intro}
       {summary && <p className="note">{summary}</p>}
       {list.length > 0 && <ul className="lines">{list.map((r) => {
         const soon = r.expires && r.expires <= addDays(today, 60);
-        return <li key={r.id}><span><b>{r.what}</b><small className={soon || r.status === "Missing" ? "warn" : ""}>{[r.group, r.status, long(r.date), r.expires && `${r.expires < today ? "expired" : "expires"} ${long(r.expires)}`].filter(Boolean).join(", ")}</small></span>
+        return <li key={r.id}><span><b>{r.what}</b><small className={soon || r.status === "Missing" ? "warn" : ""}>{[r.group, r.status, long(r.date), r.by && `with ${r.by}`, r.expires && `${r.expires < today ? "expired" : "expires"} ${long(r.expires)}`].filter(Boolean).join(", ")}</small>{r.said && <span className="talked"><i>Talked about</i>{r.said}</span>}{r.work && <span className="talked"><i>Needs to work on</i>{r.work}</span>}</span>
           <button className="remove" aria-label={`Remove ${r.what}`} onClick={() => remove(r)}><Icon name="close" /></button></li>;
       })}</ul>}
       {!list.length && !open && <p className="note">Nothing yet.</p>}
@@ -224,7 +248,8 @@ function Records({ s, list, summary, today, add, remove }: { s: (typeof SECTIONS
         <form className="mini" onSubmit={(e) => {
           e.preventDefault();
           if (!what.trim() || !date) return;
-          add({ id: newId(), kind: s.kind, what: what.trim(), date, ...(group ? { group } : {}), ...(status ? { status } : {}), ...(expires ? { expires } : {}) });
+          add({ id: newId(), kind: s.kind, what: what.trim(), date, ...(group ? { group } : {}), ...(status ? { status } : {}), ...(expires ? { expires } : {}), ...(s.talk ? Object.fromEntries(Object.entries(talk).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v)) : {}) });
+          setTalk({ by: "", said: "", work: "" });
           setWhat("");
           setExpires("");
           setOpen(false);
@@ -237,6 +262,11 @@ function Records({ s, list, summary, today, add, remove }: { s: (typeof SECTIONS
             {s.expires && <label className="field">Expires<input type="date" value={expires} onChange={(e) => setExpires(e.target.value)} /></label>}
             {s.statuses && <label className="field">Status<select value={status} onChange={(e) => setStatus(e.target.value)}>{s.statuses.map((x) => <option key={x}>{x}</option>)}</select></label>}
           </div>
+          {s.talk && <>
+            <label className="field">Sat down with<input autoComplete="off" placeholder="Manager's name" value={talk.by} onChange={(e) => setTalk({ ...talk, by: e.target.value })} /></label>
+            <label className="field">What they were told<textarea rows={3} value={talk.said} onChange={(e) => setTalk({ ...talk, said: e.target.value })} /></label>
+            <label className="field">What to work on<textarea rows={3} value={talk.work} onChange={(e) => setTalk({ ...talk, work: e.target.value })} /></label>
+          </>}
           <div className="row"><button type="button" className="secondary" onClick={() => setOpen(false)}>Cancel</button><button className="primary" disabled={!what.trim()}>Add</button></div>
         </form>
       ) : <button className="link" onClick={() => setOpen(true)}>{s.add}</button>}
@@ -244,35 +274,67 @@ function Records({ s, list, summary, today, add, remove }: { s: (typeof SECTIONS
   );
 }
 
-function TimeOff({ p, save }: { p: PersonFile; save: (p: PersonFile, label: string) => void }) {
-  const blank = { vacation: { earned: 0, used: 0 }, sick: { earned: 0, used: 0 } };
-  const [draft, setDraft] = useState<Record<"vacation" | "sick", { earned: string; used: string }> | null>(null);
-  const rows = [["vacation", "Vacation"], ["sick", "Sick and safe leave"]] as const;
-  const now = p.leave ?? blank;
-  const good = (s: string) => s.trim() !== "" && Number(s) >= 0 && Number(s) <= 1000;
+/** Counts down from what they were given the day they started. */
+function TimeOff({ p, house, employees, save }: { p: PersonFile; house: Location; employees: number; save: (p: PersonFile, label: string) => void }) {
+  const today = localToday();
+  const manager = isManager(p, p.roles.map((r) => roleName(r.roleId)));
+  const list = banks(p, manager, house.jurisdiction, house.minimumWageCents === LOCAL_MINIMUM_WAGES.CITY_OF_LOS_ANGELES, employees, today);
+  const [open, setOpen] = useState<"use" | "days" | null>(null);
+  const [days, setDays] = useState("");
+  const [use, setUse] = useState<{ bank: string; date: string; hours: string }>({ bank: "", date: today, hours: String(DAY_HOURS) });
+  const bank = list.find((b) => b.id === use.bank) ?? list[0];
+  const hours = Number(use.hours);
+  const tooMany = !!bank && hours > bank.hours - bank.used;
+  const taken = recordsOf(p, "leave");
+  const given = Number(days);
+  const goodDays = days.trim() !== "" && given >= 0 && given <= 365;
+  const askDays = manager && (p.daysGiven === undefined || open === "days");
   return (
     <section>
       <h2>Time off</h2>
-      {draft ? (
+      {list.map((b) => {
+        const left = b.hours - b.used;
+        return (
+          <div className="bank" key={b.id}>
+            <div><b>{asDays(left)} left</b><span>{b.name}</span></div>
+            <span className="bank-bar" aria-hidden="true"><i style={{ width: `${b.hours ? Math.max(0, (left / b.hours) * 100) : 0}%` }} /></span>
+            <small>{b.used ? `${asDays(b.used)} used of ${asDays(b.hours)}` : `None used of ${asDays(b.hours)}`}{b.from && `. Can be used from ${long(b.from)}`}</small>
+          </div>
+        );
+      })}
+      {!list.length && !manager && <p className="note">Your state sets no days off, so none are given by themselves.</p>}
+      {askDays && (
         <form className="mini" onSubmit={(e) => {
           e.preventDefault();
-          if (!rows.every(([k]) => good(draft[k].earned) && good(draft[k].used))) return;
-          const read = (k: "vacation" | "sick") => ({ earned: Number(draft[k].earned), used: Number(draft[k].used) });
-          save({ ...p, leave: { vacation: read("vacation"), sick: read("sick") } }, "Time off updated");
-          setDraft(null);
+          if (!goodDays) return;
+          save({ ...p, manager: true, daysGiven: given }, `${given} days off a year`);
+          setOpen(null);
         }}>
-          {rows.map(([k, label]) => (
-            <div className="pair" key={k}>{(["earned", "used"] as const).map((f) => (
-              <label className="field" key={f}>{label}, hours {f}<input inputMode="decimal" aria-invalid={!good(draft[k][f])} value={draft[k][f]} onChange={(e) => setDraft({ ...draft, [k]: { ...draft[k], [f]: e.target.value } })} /></label>
-            ))}</div>
-          ))}
-          <div className="row"><button type="button" className="secondary" onClick={() => setDraft(null)}>Cancel</button><button className="primary">Save</button></div>
+          <label className="field">Days off a year for this manager<input inputMode="decimal" autoComplete="off" value={days} onChange={(e) => setDays(e.target.value)} /></label>
+          <div className="row">{open === "days" && <button type="button" className="secondary" onClick={() => setOpen(null)}>Cancel</button>}<button className="primary" disabled={!goodDays}>Save</button></div>
+        </form>
+      )}
+      {taken.length > 0 && <ul className="lines">{taken.map((r) => <li key={r.id}><span><b>{long(r.date)}</b><small>{r.what}, {asDays(r.hours ?? 0)}</small></span><button className="remove" aria-label={`Remove time off on ${long(r.date)}`} onClick={() => save({ ...p, records: (p.records ?? []).filter((x) => x.id !== r.id) }, "Time off removed")}><Icon name="close" /></button></li>)}</ul>}
+      {open === "use" && bank ? (
+        <form className="mini" onSubmit={(e) => {
+          e.preventDefault();
+          if (!use.date || !(hours > 0) || tooMany) return;
+          save({ ...p, records: [...(p.records ?? []), { id: newId(), kind: "leave", what: bank.name, group: bank.id, date: use.date, hours }] }, `${asDays(hours)} off taken`);
+          setOpen(null);
+        }}>
+          <div className="pair">
+            <label className="field">Which days<select value={bank.id} onChange={(e) => setUse({ ...use, bank: e.target.value })}>{list.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+            <label className="field">Date<input type="date" value={use.date} onChange={(e) => setUse({ ...use, date: e.target.value })} /></label>
+            <label className="field">Hours<input inputMode="decimal" value={use.hours} onChange={(e) => setUse({ ...use, hours: e.target.value })} /></label>
+          </div>
+          {tooMany && <p className="bad">Only {asDays(bank.hours - bank.used)} left.</p>}
+          <div className="row"><button type="button" className="secondary" onClick={() => setOpen(null)}>Cancel</button><button className="primary" disabled={!use.date || !(hours > 0) || tooMany}>Take it</button></div>
         </form>
       ) : (
-        <>
-          {p.leave ? <dl className="facts">{rows.map(([k, label]) => <div key={k}><dt>{label}</dt><dd>{now[k].earned - now[k].used} hours left<small>{now[k].earned} earned, {now[k].used} used</small></dd></div>)}</dl> : <p className="note">No balances yet.</p>}
-          <button className="link" onClick={() => setDraft({ vacation: { earned: String(now.vacation.earned), used: String(now.vacation.used) }, sick: { earned: String(now.sick.earned), used: String(now.sick.used) } })}>{p.leave ? "Update balances" : "Add balances"}</button>
-        </>
+        <div className="row start">
+          {list.length > 0 && <button className="link" onClick={() => setOpen("use")}>Take time off</button>}
+          {manager ? p.daysGiven !== undefined && open !== "days" && <button className="link" onClick={() => { setDays(String(p.daysGiven)); setOpen("days"); }}>Change days given</button> : <button className="link" onClick={() => save({ ...p, manager: true }, `${p.name} is a manager`)}>They're a manager</button>}
+        </div>
       )}
     </section>
   );

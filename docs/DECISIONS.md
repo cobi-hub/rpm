@@ -97,3 +97,12 @@ Cobi asked for the original wireframes to be worked into the app, with dummy inf
 - Cobi: the week ends with totals by position and "A captain who works 5 days, 40 hours makes about X in tips": the position's tips for the week, divided by its hours, times 40.
 - Cobi: a switch turns the pool off for houses where tips are direct. Then each person keeps the tips from their own checks. Tipping out support staff in such a house is not built.
 - Cobi: attendance says "Create action", not "Log a day".
+
+## Time off and reviews on the person's file (Dec 27, 2026)
+
+- Cobi: time off is a countdown. Days are banked the minute someone is hired, automatically. Only managers' days are typed in.
+- Automatic means the paid sick and safe leave the location requires, given all at once (`leave.ts`, with sources). New York City also adds 32 unpaid hours. A shift is counted as 8 hours.
+- A manager is anyone whose position name says so (manager, director, chef), or who is marked as one on their file. They keep the legal days too.
+- Open for Jen: the amounts, carrying unused days into the next year (not built), and head count across all restaurants (the app only counts this team, which matters at 100 employees in New York).
+- Cobi: reviews are two things. Guest ratings come from surveys in the reservation system, mostly for captains and servers. Manager reviews record who sat down with them, what they were told and what to work on.
+- Only the made-up team shows a made-up guest rating. Real people show nothing until a reservation system is connected.
