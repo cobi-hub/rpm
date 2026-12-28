@@ -1,3 +1,4 @@
+import { assignFaces } from "./faces.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { addDays, autoFill, type LaborTemplate, type LocalDate, type StaffMember } from "@rpm/core";
 import { Talk, useAssistant } from "./Assistant.js";
@@ -103,7 +104,8 @@ export function App({ saved }: { saved: Partial<UiState> }) {
     [data.docs],
   );
   const positions = useMemo(() => (data.docs["setup"]?.["positions"] as unknown as { list: Position[] } | undefined)?.list ?? null, [data.docs]);
-  // Set during render, before anything below reads the list.
+  // Both set during render, before anything below reads them.
+  useMemo(() => assignFaces(staff.map((p) => p.id)), [staff]);
   setPositions(positions ?? DEFAULT_POSITIONS);
   const planDoc = (id: PlanId) => data.docs["plans"]?.[`${HOUSE_ID}_${id}`] as unknown as LaborTemplate | undefined;
   const hasSecond = !!planDoc("new");

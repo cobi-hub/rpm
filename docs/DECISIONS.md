@@ -37,3 +37,6 @@
 - The budget is "Create a budget" and starts blank. The ALBA LA workbook numbers are one click away.
 - "Start over" on home clears everything, after a confirmation, and can be undone.
 - Sales are typed in until Toast is connected. Projection (`sales.ts`): the same week last year if entered, else the ALBA LA 2025 actuals, else the 2026 plan; times the recent trend; times the manager's own percentage for market factors. Holidays are flagged, not priced in. Both projection workbooks hold Cucina Alba LA's 2025 actuals, so Alba NY has a plan only.
+- The file does not show which days someone can work: it took too much room and changes often. It stays on the quick card, the Team list and Edit.
+- "Equipment" is "Loaned company property", grouped as Computers, Uniform, Keys and Equipment.
+- Everyone has a drawn stand-in (`faces.png`, made from the Notionists set by Zoish, CC0) until a real photo is added.

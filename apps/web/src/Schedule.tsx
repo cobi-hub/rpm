@@ -70,7 +70,7 @@ export function Schedule(p: Props) {
             <div>
               <span>Budget</span>
               <b>{view.noBudget ? "Not set" : usd(view.budgetCents)}</b>
-              <small>{view.noBudget ? <a href="#budget">Create a budget</a> : p.twoPlans ? PLAN_NAMES[week.planId] : "for the week"}</small>
+              <small>{view.noBudget ? <a className="link" href="#budget">Create a budget</a> : p.twoPlans ? PLAN_NAMES[week.planId] : "for the week"}</small>
             </div>
             <div>
               <span>Scheduled</span>

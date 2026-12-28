@@ -2,6 +2,8 @@ import { useState, type ReactNode } from "react";
 import { addDays, dateOf, type LocalDate, type StaffMember } from "@rpm/core";
 import { newId } from "./App.js";
 import { DAY, dayDate, hrs, localToday, roleName, shortDate, span, usd, type WeekView } from "./model.js";
+import faces from "./faces.png";
+import { facePosition } from "./faces.js";
 import { isPhoto, readPhoto } from "./photo.js";
 import { money, rateOf, tippedAs } from "./Team.js";
 import { Icon, Panel } from "./ui.js";
@@ -14,6 +16,8 @@ export interface FileRecord {
   what: string;
   date: LocalDate;
   status?: string;
+  /** Which part of a grouped section it belongs to, such as Uniform. */
+  group?: string;
   expires?: LocalDate;
 }
 export interface Leave {
@@ -34,13 +38,13 @@ export interface PersonFile extends StaffMember {
   leave?: { vacation: Leave; sick: Leave };
 }
 
-const SECTIONS: { kind: RecordKind; title: string; add: string; what: string; ideas: readonly string[]; statuses?: readonly string[]; expires?: boolean }[] = [
+const SECTIONS: { kind: RecordKind; title: string; add: string; what: string; ideas: readonly string[]; statuses?: readonly string[]; expires?: boolean; groups?: Readonly<Record<string, readonly string[]>> }[] = [
   { kind: "attendance", title: "Attendance", add: "Log a day", what: "What happened", ideas: ["Late", "Called out", "Called out, excused", "No-show"] },
   { kind: "document", title: "Documents", add: "Add a document", what: "Document", ideas: ["Offer letter", "I-9", "W-4", "Pay notice", "Tip-credit notice", "Handbook", "Direct deposit"], statuses: ["Complete", "Signed", "Missing"] },
   { kind: "certification", title: "Certifications", add: "Add a certification", what: "Certification", ideas: ["Food handler", "Alcohol service", "Food protection manager"], expires: true },
   { kind: "review", title: "Reviews", add: "Add a review", what: "Review", ideas: ["Annual review", "90-day review"], statuses: ["Signed", "Not signed yet"] },
   { kind: "commendation", title: "Commendations", add: "Add a commendation", what: "What for", ideas: ["Named by a guest", "Covered a shift", "Trained someone"] },
-  { kind: "equipment", title: "Equipment", add: "Add equipment", what: "Item", ideas: ["Uniform", "Apron", "Key card", "iPad", "Wine key"], statuses: ["Issued", "Returned"] },
+  { kind: "equipment", title: "Loaned company property", add: "Add an item", what: "Item", ideas: [], statuses: ["On loan", "Returned"], groups: { Computers: ["Laptop", "iPad", "Phone"], Uniform: ["Jacket", "Shirt", "Apron"], Keys: ["Door key", "Key card", "Office key"], Equipment: ["Wine key", "Radio", "Card reader"] } },
 ];
 
 const long = (d: LocalDate) => `${shortDate(d)}, ${d.slice(0, 4)}`;
@@ -81,11 +85,13 @@ export function needs(p: PersonFile, scheduled: number, weekBuilt: boolean, writ
 }
 
 export function Avatar({ p, big = false }: { p: PersonFile; big?: boolean }) {
-  const initials = p.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
-  return isPhoto(p.photo) ? <img className={`avatar ${big ? "big" : ""}`} src={p.photo} alt="" /> : <span className={`avatar ${big ? "big" : ""}`} aria-hidden="true">{initials}</span>;
+  const size = big ? "avatar big" : "avatar";
+  if (isPhoto(p.photo)) return <img className={size} src={p.photo} alt="" />;
+  const [x, y] = facePosition(p.id);
+  return <span className={`${size} stand-in`} style={{ backgroundImage: `url(${faces})`, backgroundPosition: `${x}% ${y}%` }} aria-hidden="true" />;
 }
 export const DayStrip = ({ p }: { p: StaffMember }) => (
-  <div className="canwork" role="img" aria-label={`Can work ${p.availableDays.map((d) => DAY[d]).join(", ")}`}>{DAY.map((d, i) => <span key={d} className={p.availableDays.some((x) => x === i) ? "on" : ""}>{d}</span>)}</div>
+  <span className="week" role="img" aria-label={`Can work ${p.availableDays.map((d) => DAY[d]).join(", ")}`}>{DAY.map((d, i) => <i key={d} className={p.availableDays.some((x) => x === i) ? "on" : ""}>{d[0]}</i>)}</span>
 );
 
 /** The short version, for when you only need to see who someone is. One more click opens everything. */
@@ -95,9 +101,8 @@ export function PersonCard({ p, view, onClose }: { p: PersonFile; view: WeekView
     <div className="over">
       <Panel title={p.name} sub={p.roles.map((r) => roleName(r.roleId)).join(", ")} onClose={onClose} foot={<a className="primary" href={`#team/${p.id}`} onClick={onClose}>See everything</a>}>
         <Avatar p={p} big />
-        <h3>Can work</h3>
-        <DayStrip p={p} />
         <dl className="facts">
+          <div><dt>Can work</dt><dd><DayStrip p={p} /></dd></div>
           <div><dt>Hours wanted</dt><dd>{p.wants ?? "Not added"}</dd></div>
           <div><dt>Week of {shortDate(view.ctx.weekStart)}</dt><dd className={m?.overtime ? "warn" : ""}>{hrs(m?.worked ?? 0)} hours</dd></div>
           <div><dt>Pay</dt><dd>{p.roles.map((r) => `$${money(rateOf(r))}`).join(", ")}</dd></div>
@@ -159,11 +164,6 @@ export function Person({ p, view, writeups, edit, save, writeUp, openWriteup }: 
         {todo.length > 0 && <section className="todo"><h2>Needs attention</h2><ul>{todo.map((t) => <li key={t}>{t}</li>)}</ul></section>}
         <div className="file">
           <section>
-            <h2>Can work</h2>
-            <DayStrip p={p} />
-            <p className="note">Up to {p.maxWeeklyHours} hours a week.</p>
-          </section>
-          <section>
             <h2>Week of {shortDate(view.ctx.weekStart)}</h2>
             {shifts.length ? <dl className="facts">{shifts.map((s) => <div key={s.id}><dt>{dayDate(dateOf(s.start))}</dt><dd>{span(s)}<small>{roleName(s.roleId)}</small></dd></div>)}<div><dt>Wages before tips</dt><dd>{usd(m?.cents ?? 0)}</dd></div></dl> : <p className="note">No shifts yet.</p>}
             <a className="link" href="#schedule">Open the schedule</a>
@@ -205,6 +205,8 @@ function Records({ s, list, summary, today, add, remove }: { s: (typeof SECTIONS
   const [open, setOpen] = useState(false);
   const [what, setWhat] = useState("");
   const [date, setDate] = useState(today);
+  const [group, setGroup] = useState(Object.keys(s.groups ?? {})[0] ?? "");
+  const ideas = s.groups?.[group] ?? s.ideas;
   const [status, setStatus] = useState(s.statuses?.[0] ?? "");
   const [expires, setExpires] = useState("");
   return (
@@ -213,7 +215,7 @@ function Records({ s, list, summary, today, add, remove }: { s: (typeof SECTIONS
       {summary && <p className="note">{summary}</p>}
       {list.length > 0 && <ul className="lines">{list.map((r) => {
         const soon = r.expires && r.expires <= addDays(today, 60);
-        return <li key={r.id}><span><b>{r.what}</b><small className={soon || r.status === "Missing" ? "warn" : ""}>{[r.status, long(r.date), r.expires && `${r.expires < today ? "expired" : "expires"} ${long(r.expires)}`].filter(Boolean).join(", ")}</small></span>
+        return <li key={r.id}><span><b>{r.what}</b><small className={soon || r.status === "Missing" ? "warn" : ""}>{[r.group, r.status, long(r.date), r.expires && `${r.expires < today ? "expired" : "expires"} ${long(r.expires)}`].filter(Boolean).join(", ")}</small></span>
           <button className="remove" aria-label={`Remove ${r.what}`} onClick={() => remove(r)}><Icon name="close" /></button></li>;
       })}</ul>}
       {!list.length && !open && <p className="note">Nothing yet.</p>}
@@ -221,12 +223,13 @@ function Records({ s, list, summary, today, add, remove }: { s: (typeof SECTIONS
         <form className="mini" onSubmit={(e) => {
           e.preventDefault();
           if (!what.trim() || !date) return;
-          add({ id: newId(), kind: s.kind, what: what.trim(), date, ...(status ? { status } : {}), ...(expires ? { expires } : {}) });
+          add({ id: newId(), kind: s.kind, what: what.trim(), date, ...(group ? { group } : {}), ...(status ? { status } : {}), ...(expires ? { expires } : {}) });
           setWhat("");
           setExpires("");
           setOpen(false);
         }}>
-          <div className="reasons">{s.ideas.map((i) => <button type="button" key={i} aria-pressed={what === i} onClick={() => setWhat(i)}>{i}</button>)}</div>
+          {s.groups && <div className="seg" role="group" aria-label="Kind">{Object.keys(s.groups).map((g) => <button type="button" key={g} aria-pressed={group === g} onClick={() => { setGroup(g); setWhat(""); }}>{g}</button>)}</div>}
+          <div className="reasons">{ideas.map((i) => <button type="button" key={i} aria-pressed={what === i} onClick={() => setWhat(i)}>{i}</button>)}</div>
           <label className="field">{s.what}<input autoComplete="off" value={what} onChange={(e) => setWhat(e.target.value)} /></label>
           <div className="pair">
             <label className="field">Date<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
