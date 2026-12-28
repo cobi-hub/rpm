@@ -68,6 +68,13 @@ describe("closing a night", () => {
     const host = all.find((r) => r.id === "host")!;
     expect(host.fullTips / 40).toBeCloseTo(host.tipsCents / (host.minutes / 60));
   });
+  it("tips out support staff without losing a cent", () => {
+    const own = demoWeek(week, house("nyc"), { direct: true });
+    const out = demoWeek(week, house("nyc"), { direct: true, tipOut: true });
+    const total = (d: typeof own) => d.nights.map((n) => n.shares.reduce((sum, s) => sum + s.totalCents, 0));
+    expect(total(out)).toEqual(total(own));
+    expect(out.nights.map((n) => n.shares)).not.toEqual(own.nights.map((n) => n.shares));
+  });
   it("keeps each person's own tips when the house doesn't pool", () => {
     const d = demoWeek(week, house("nyc"), { direct: true });
     for (const n of d.nights) expect(n.shares.reduce((s, x) => s + x.totalCents, 0)).toBe(n.cardCents + n.cashCents);

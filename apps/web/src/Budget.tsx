@@ -8,6 +8,8 @@ import { POS, lastFullWeek } from "./pos.js";
 import { DayAhead } from "./DayAhead.js";
 import { HISTORY, holidaysIn, project, timeOfYear, type HistoryId, type Sales } from "./sales.js";
 import { newId } from "./App.js";
+import { HouseFilter } from "./HouseFilter.js";
+import { EVERYONE, focusName, focused, inFocus, type Focus } from "./sides.js";
 import { money, rateOf } from "./Team.js";
 import { Icon, Panel, Segmented } from "./ui.js";
 
@@ -45,6 +47,7 @@ export function Budget({ planId, setPlanId, plan, hasSecond, weekStart, staff, o
   save: (id: PlanId, t: LaborTemplate, label: string) => void; remove: (id: PlanId) => void;
 }) {
   const [who, setWho] = useState<string | null>(null);
+  const [focus, setFocus] = useState<Focus>(EVERYONE);
   const [naming, setNaming] = useState<string | null>(null);
   const add = (roleId: string, name: string) => {
     const next = withPositions(positions, [{ id: roleId, name }]);
@@ -58,6 +61,8 @@ export function Budget({ planId, setPlanId, plan, hasSecond, weekStart, staff, o
   const otherName = PLAN_NAMES[id === "current" ? "new" : "current"].toLowerCase();
   const cost = templateCost(t);
   const diff = other ? cost.hourlyCents - templateCost(other).hourlyCents : 0;
+  const lines = t.lines.filter((l) => inFocus(l.roleId, focus));
+  const part = focused(focus) ? templateCost({ ...t, lines }) : null;
   const blank = isBlank(t);
   const lunch = hasLunch(t);
   const dinner = t.dayparts.filter((d) => !d.id.endsWith("_LUNCH"));
@@ -101,11 +106,12 @@ export function Budget({ planId, setPlanId, plan, hasSecond, weekStart, staff, o
       <main className="wrap">
         <SalesPanel sales={sales} saved={saved} sample={sample} save={saveSales} weekStart={weekStart} budgetCents={cost.hourlyCents} byDay={cost.byDay} />
         <div className="section-head"><h2>People each day</h2><b className="sum">{usd(cost.hourlyCents)}<small> a week{other ? diff === 0 ? `, same as the ${otherName}` : `, ${usd(Math.abs(diff))} ${diff > 0 ? "more" : "less"} than the ${otherName}` : ""}</small></b></div>
+        <HouseFilter value={focus} onChange={setFocus} />
         <div className="card scroll">
           <table className="budget">
             <thead><tr><th scope="col">Position</th><th scope="col">Every day</th>{t.dayparts.map((d) => <th key={d.id} scope="col">{d.label}</th>)}<th scope="col" className="num">Week</th></tr></thead>
             <tbody>
-              {t.lines.map((l) => {
+              {lines.map((l) => {
                 const open = t.dayparts.filter((d) => d.hours > 0);
                 const inRow = (skip?: string) => open.filter((d) => d.id !== skip).map((d) => l.headcount[d.id] ?? 0);
                 const everyDay = shared(inRow());
@@ -124,7 +130,7 @@ export function Budget({ planId, setPlanId, plan, hasSecond, weekStart, staff, o
               })}
               <tr className="sub"><th scope="row">Hours per shift</th><td className="every"><NumberBox value={shared(t.dayparts.map((d) => d.hours))} max={16} decimals hint="–" label="Hours per shift, every day" onSave={(n) => hours(all, n, "Every day")} /></td>{t.dayparts.map((d) => <td key={d.id}><NumberBox value={d.hours} max={16} decimals label={`Hours per shift, ${d.label}`} onSave={(n) => hours([d.id], n, d.label)} /></td>)}<td /></tr>
             </tbody>
-            <tfoot><tr><th scope="row">Cost</th><td className="every" />{t.dayparts.map((d) => <td key={d.id}>{usd(cost.byDaypart[d.id] ?? 0)}</td>)}<td className="num"><b>{usd(cost.hourlyCents)}</b></td></tr></tfoot>
+            <tfoot>{part && <tr className="part"><th scope="row">{focusName(focus)}</th><td className="every" />{t.dayparts.map((d) => <td key={d.id}>{usd(part.byDaypart[d.id] ?? 0)}</td>)}<td className="num"><b>{usd(part.hourlyCents)}</b></td></tr>}<tr><th scope="row">{part ? "Everyone" : "Cost"}</th><td className="every" />{t.dayparts.map((d) => <td key={d.id}>{usd(cost.byDaypart[d.id] ?? 0)}</td>)}<td className="num"><b>{usd(cost.hourlyCents)}</b></td></tr></tfoot>
           </table>
         </div>
         <div className="budget-tools">

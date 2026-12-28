@@ -3,8 +3,10 @@ import { nightClosed, nightLeft, demoPerson, type Act, type Demo, type DemoWeek 
 import type { Screen } from "./intents.js";
 
 import { ALERTS, MOVES } from "./Owner.js";
-import { LEVELS, LEVEL_NAMES, type Level, type Topic } from "./access.js";
+import { levelsHere, levelName, said, type Level, type Topic } from "./access.js";
 import { useAccess } from "./Access.js";
+import { swapProblems, swapWaits, type Swap } from "./houserules.js";
+import { useHouse } from "./HouseRules.js";
 import { SampleHero, Todo } from "./Sample.js";
 import { Segmented } from "./ui.js";
 
@@ -22,11 +24,14 @@ const ITEMS: readonly Item[] = [
   { id: "inbox:hire", topic: "inBusiness", group: "Only you can approve", title: "One more bartender than the budget has", due: "This week", body: "House one. Adds about $640 a week.", action: "Approve", other: "Say no" },
   { id: "inbox:roles", topic: "inSchedule", group: "Schedule", title: "Lee M. worked two positions Tuesday", due: "Today", body: "One hour of setup, then seven at the bar. One 8-hour day, no overtime.", action: "Confirm the split", quick: true },
   { id: "inbox:sick", topic: "inSchedule", group: "Schedule", title: "Nora B. called out sick tonight", due: "Covered", body: "Sam L. took the 5:00 pm shift. Nora's sick leave covers the night.", action: "Got it", quick: true },
-  { id: "inbox:swap", topic: "inSchedule", group: "Schedule", title: "Kai S. and Rui C. want to swap Saturday", due: "By Friday", body: "Same position, no overtime, no change in cost.", action: "Approve", other: "Say no", quick: true },
   { id: "inbox:off", topic: "inSchedule", group: "Schedule", title: "Cam V. asked for three days off", due: "By next week", body: "Two others are already off those days. That leaves three bartenders.", action: "Approve", other: "Say no" },
   { id: "inbox:i9", topic: "inPaperwork", group: "Paperwork", title: "Mia F. needs Form I-9 finished", due: "3 business days after starting", body: "Someone has to look at the original documents in person.", action: "Book a time" },
   { id: "inbox:food", topic: "inPaperwork", group: "Paperwork", title: "Ana R.'s food handler card is running out", due: "In 5 weeks", body: "The renewal link hasn't been sent.", action: "Send the link", quick: true },
   { id: "inbox:leave", topic: "inPaperwork", group: "Paperwork", title: "Nora B. used sick leave", due: "Today", body: "One shift. 18 hours left.", action: "Add to Nora's file", quick: true },
+];
+const SWAPS: readonly (Swap & { id: string })[] = [
+  { id: "inbox:swap", who: "Kai S.", from: "Rui C.", when: "Saturday", samePosition: true, overtimeHours: 0, restHours: 14 },
+  { id: "inbox:swap2", who: "Sam L.", from: "Nora B.", when: "Sunday", samePosition: true, overtimeHours: 3, restHours: 15 },
 ];
 const MESSAGES: readonly { id: string; topic: Topic; from: string; when: string; text: string; action: string }[] = [
   { id: "m4", topic: "inPayroll", from: "House one's manager", when: "2:10 pm", text: "The payroll login still isn't working. I'm keeping hours by hand.", action: "Got it" },
@@ -46,7 +51,11 @@ export function Inbox({ real, week, openNight, go, demo, act, actAll, seeAs }: {
   const access = useAccess();
   const mine = <T extends { topic: Topic }>(list: readonly T[]) => list.filter((x) => access.can(x.topic));
   const got = (id: string) => demo.done?.[id];
-  const items = mine(ITEMS);
+  const house = useHouse();
+  const waits = SWAPS.filter((s) => swapWaits(house, s));
+  const alone = access.can("inSchedule") ? SWAPS.filter((s) => !swapWaits(house, s)) : [];
+  const swaps: Item[] = waits.map((s) => { const why = swapProblems(house, s); return { id: s.id, topic: "inSchedule", group: "Schedule", title: `${s.who} wants to take ${s.from}'s ${s.when} shift`, due: "By Friday", body: why.length ? `${why.join(". ")}.` : "Same position, no overtime, enough rest.", action: "Yes", other: "No", quick: !why.length }; });
+  const items = mine<Item>([...ITEMS, ...swaps]);
   const open = items.filter((i) => !got(i.id));
   const quick = open.filter((i) => i.quick);
   const messages = mine(MESSAGES);
@@ -64,7 +73,7 @@ export function Inbox({ real, week, openNight, go, demo, act, actAll, seeAs }: {
         <Segmented label="Show" value={tab} onChange={setTab} options={[{ id: "open", label: "To do" }, { id: "messages", label: unread ? `Messages ${unread}` : "Messages" }, { id: "reminders", label: "Reminders" }]} />
       </SampleHero>
       <main className="wrap narrow-in">
-        <div className="quick start seeing" role="group" aria-label="See the inbox of"><span>See it as</span>{LEVELS.filter((l) => l !== "employee").map((l) => <button key={l} aria-pressed={l === access.level} onClick={() => seeAs(l)}>{LEVEL_NAMES[l]}</button>)}</div>
+        <div className="quick start seeing" role="group" aria-label="See the inbox of"><span>See it as</span>{levelsHere(access.rules).filter((l) => l !== "employee").map((l) => <button key={l} aria-pressed={l === access.level} onClick={() => seeAs(l)}>{levelName(access.rules, l)}</button>)}</div>
         {tab === "open" ? <>
           {yours.length > 0 && <><h2>From your restaurant</h2><ul className="dues">{yours.map((r) => <Todo key={r.title} title={r.title} body={r.body}><button className="secondary" onClick={r.go}>{r.action}</button></Todo>)}</ul></>}
           <div className="section-head"><h2>Samples</h2>{quick.length > 1 && <button className="primary" onClick={() => actAll(Object.fromEntries(quick.map((i) => [i.id, i.action])), `${quick.length} settled`)}>Do the {quick.length} easy ones</button>}</div>
@@ -75,11 +84,11 @@ export function Inbox({ real, week, openNight, go, demo, act, actAll, seeAs }: {
           </ul></section>}
           {[...new Set(items.map((i) => i.group))].map((g) => (
             <section key={g}><h3>{g}</h3><ul className="dues">{items.filter((i) => i.group === g).map((i) => (
-              <Todo key={i.id} title={i.title} tag={i.due} body={i.body} done={got(i.id)} onUndo={() => act(i.id, null, "Reopened")}>
+              <Todo key={i.id} title={i.title} tag={i.due} body={said(access.rules, i.body)} done={got(i.id)} onUndo={() => act(i.id, null, "Reopened")}>
                 <button className="secondary" onClick={() => act(i.id, i.action, `${i.title}: ${i.action}`)}>{i.action}</button>
                 {i.other && <button className="link" onClick={() => act(i.id, i.other!, `${i.title}: ${i.other}`)}>{i.other}</button>}
               </Todo>
-            ))}</ul></section>
+            ))}</ul>{g === "Schedule" && alone.map((s) => <p className="note" key={s.id}>{s.who} took {s.from}'s {s.when} shift. It met your swap rules, so nobody had to approve it.</p>)}</section>
           ))}
         </> : tab === "messages" ? <ul className="dues">{messages.map((m) => (
           <Todo key={m.id} title={m.from} tag={m.when} body={m.text} done={got(`inbox:${m.id}`)} onUndo={() => act(`inbox:${m.id}`, null, "Reopened")}><button className="secondary" onClick={() => act(`inbox:${m.id}`, m.action, m.action)}>{m.action}</button></Todo>

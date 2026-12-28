@@ -3,7 +3,7 @@ import { computeEmployeeWeek, workedMinutes } from "./hours.js";
 import { JURISDICTIONS } from "./jurisdictions.js";
 import { addDays, dateOf, toMinutes, weekDates, weekdayOf, type LocalDate } from "./time.js";
 
-/** Less rest than this between one day's last shift and the next day's first gets a warning. A house choice, not a law. */
+/** Less rest than this between one day's last shift and the next day's first gets a warning. A house choice, not a law, so `minRestMinutes` can change it. */
 export const MIN_REST_MINUTES = 10 * 60;
 /** This many days in a row gets a warning. */
 export const MAX_RUN_DAYS = 7;
@@ -19,12 +19,12 @@ export type Watch =
 const byStart = (a: AssignedShift, b: AssignedShift) => toMinutes(a.start) - toMinutes(b.start);
 
 /** Back-to-back days with too little rest between them. A break inside one day is a split shift, not short rest. */
-export function shortRests(shifts: ReadonlyArray<AssignedShift>): { before: AssignedShift; after: AssignedShift; restMinutes: number }[] {
+export function shortRests(shifts: ReadonlyArray<AssignedShift>, minRest = MIN_REST_MINUTES): { before: AssignedShift; after: AssignedShift; restMinutes: number }[] {
   const mine = [...shifts].sort(byStart);
   return mine.slice(1).flatMap((after, i) => {
     const before = mine[i]!;
     const restMinutes = toMinutes(after.start) - toMinutes(before.end);
-    return dateOf(before.start) !== dateOf(after.start) && restMinutes >= 0 && restMinutes < MIN_REST_MINUTES ? [{ before, after, restMinutes }] : [];
+    return dateOf(before.start) !== dateOf(after.start) && restMinutes >= 0 && restMinutes < minRest ? [{ before, after, restMinutes }] : [];
   });
 }
 
@@ -56,7 +56,7 @@ export function watchPerson(ctx: StaffingContext, p: StaffMember, assigned: Read
   const around = [...mine, ...(ctx.nearby ?? []).filter((s) => s.employeeId === p.id)];
   const out: Watch[] = [];
 
-  for (const r of shortRests(around)) {
+  for (const r of shortRests(around, ctx.minRestMinutes)) {
     const shiftIds = [r.after, r.before].filter(here).map((s) => s.id);
     if (shiftIds.length) out.push({ kind: "short_rest", employeeId, shiftIds, from: r.before.end, to: r.after.start, restMinutes: r.restMinutes });
   }

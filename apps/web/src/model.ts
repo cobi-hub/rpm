@@ -2,7 +2,9 @@ import {
   LOCAL_MINIMUM_WAGES, addDays, albaLAFohCurrent, albaLAFohNew, at, bestOvertimeFix, bestWatchFix, evaluateSchedule, openSlots, rankCandidates, templateCost, watchWeek, weekdayOf,
   type AssignedShift, type Flag, type JurisdictionCode, type LaborTemplate, type LocalDate, type Location, type OpenSlot, type ShiftPart, type StaffingContext, type StaffMember, type Watch,
 } from "@rpm/core";
-import { ALL_ROLES, ROLES, isBlank, roleName } from "./positions.js";
+import { ALL_ROLES, isBlank, roleName } from "./positions.js";
+import { HOUSE_RULES } from "./houserules.js";
+import { EVERYONE, inFocus, rolesOn, type Focus, type Side } from "./sides.js";
 
 /** One restaurant for now. Paths already carry its id, so a second one is a new id, not a new layout. */
 export const HOUSE_ID = "main";
@@ -62,6 +64,10 @@ export interface Week {
   budget?: LaborTemplate;
   /** Warnings the manager looked at and is fine with, by `watchKey`. */
   okayed?: string[];
+  /** Sides whose manager says they are done. Changing that side takes it back. */
+  ready?: Side[];
+  /** Past the house limits and waiting for a yes: what it goes past. */
+  asked?: string;
 }
 export const EMPTY_WEEK: Week = { planId: "current", status: "draft", shifts: [] };
 export const weekPath = (weekStart: LocalDate) => `weeks/${HOUSE_ID}_${weekStart}`;
@@ -168,8 +174,8 @@ export function watchText(who: string, w: Watch, house: Location): { tag: string
   }
 }
 
-export function viewWeek(house: Location, weekStart: LocalDate, week: Week, template: LaborTemplate, staff: readonly StaffMember[], nearby: readonly AssignedShift[] = []): WeekView {
-  const ctx: StaffingContext = { location: house, weekStart, roles: ALL_ROLES, staff, template, nearby };
+export function viewWeek(house: Location, weekStart: LocalDate, week: Week, template: LaborTemplate, staff: readonly StaffMember[], nearby: readonly AssignedShift[] = [], restHours = HOUSE_RULES.restHours): WeekView {
+  const ctx: StaffingContext = { location: house, weekStart, roles: ALL_ROLES, staff, template, nearby, minRestMinutes: restHours * 60 };
   const { shifts } = week;
   const open = openSlots(template, weekStart, shifts);
   const cost = templateCost(template);
@@ -242,6 +248,20 @@ export function viewWeek(house: Location, weekStart: LocalDate, week: Week, temp
   };
 }
 
+/** The positions a card on the schedule is about, so each side sees only its own. */
+export function fixRoles(f: Fix, v: WeekView): string[] {
+  const of = (ids: readonly string[]) => v.week.shifts.filter((s) => ids.includes(s.id)).map((s) => s.roleId);
+  switch (f.kind) {
+    case "overlap": return of([f.shiftId]);
+    case "left": return of(f.shiftIds);
+    case "watch": return of(f.watch.shiftIds);
+    case "extra": return [f.roleId];
+    case "open": return f.byRole.map((r) => r.roleId);
+    case "over": return [];
+    default: return v.week.shifts.filter((s) => v.ctx.staff.find((p) => p.id === s.employeeId)?.name === f.who).map((s) => s.roleId);
+  }
+}
+
 /** Last week's names on the same days, for anyone still on the team. */
 export function carryOver(from: Week, staff: readonly StaffMember[], newId: () => string): AssignedShift[] {
   return from.shifts
@@ -249,15 +269,17 @@ export function carryOver(from: Week, staff: readonly StaffMember[], newId: () =
     .map((s) => ({ ...s, id: newId(), start: addDays(s.start.slice(0, 10), 7) + s.start.slice(10), end: addDays(s.end.slice(0, 10), 7) + s.end.slice(10) }));
 }
 
-export function scheduleText(v: WeekView): string {
+/** For pasting into a text. Staff see "until cut" where the restaurant wants that. */
+export const staffTime = (s: { start: string; end: string; part?: ShiftPart }, untilCut: boolean) => (untilCut ? `${clock(s.start)} ${s.part === "close" ? "to close" : "until cut"}` : span(s));
+export function scheduleText(v: WeekView, untilCut: boolean, shown: Focus = EVERYONE): string {
   const lines = [`${v.ctx.location.name}, week of ${shortDate(v.ctx.weekStart)}`];
   for (let d = 0; d < 7; d++) {
     const date = addDays(v.ctx.weekStart, d);
     const day = v.week.shifts.filter((s) => s.start.startsWith(date));
     if (!day.length) continue;
     lines.push("", dayDate(date));
-    for (const r of ROLES) {
-      const who = day.filter((s) => s.roleId === r.id).map((s) => `${v.ctx.staff.find((p) => p.id === s.employeeId)?.name ?? "?"} ${span(s)}${s.part ? ` (${PART_NAMES[s.part].toLowerCase()})` : ""}`);
+    for (const r of rolesOn(shown.side).filter((x) => inFocus(x.id, shown))) {
+      const who = day.filter((s) => s.roleId === r.id).map((s) => `${v.ctx.staff.find((p) => p.id === s.employeeId)?.name ?? "?"} ${staffTime(s, untilCut)}${s.part && !(untilCut && s.part === "close") ? ` (${PART_NAMES[s.part].toLowerCase()})` : ""}`);
       if (who.length) lines.push(`${r.name}: ${who.join(", ")}`);
     }
   }

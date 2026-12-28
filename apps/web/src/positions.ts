@@ -46,7 +46,9 @@ export const SUGGESTIONS: readonly Suggestion[] = [
   { id: "porter", name: "Porter", tipped: false, kitchen: true },
 ];
 
-const toRole = (p: Position): Role => ({ id: p.id, name: p.name, department: p.kitchen ? "BOH" : "FOH", defaultRateCents: p.rateCents, tipEligible: p.tipped });
+/** Kitchen jobs, for names a restaurant makes up itself. */
+export const isKitchen = (name: string) => /\b(chef|cooks?|kitchen|prep|pastry|baker|butcher|pasta|pizza(iolo)?|grill|dish ?washer|steward|porter|expo|expeditor|expediter)\b/i.test(name);
+const toRole = (p: Position): Role => ({ id: p.id, name: p.name, department: p.kitchen ?? isKitchen(p.name) ? "BOH" : "FOH", defaultRateCents: p.rateCents, tipEligible: p.tipped });
 
 /** Positions people can be given now. App sets these before anything renders, so every screen reads the same list. */
 export let ROLES: readonly Role[] = DEFAULT_POSITIONS.map(toRole);

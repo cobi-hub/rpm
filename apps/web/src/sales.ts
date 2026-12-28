@@ -61,6 +61,15 @@ export function timeOfYear(s: Sales, week: LocalDate): Anchor | null {
   return actual ? { cents: actual * 100, from: `${h.name}, this time in 2025` } : { cents: h.plan2026[period]! * 100, from: `${h.name} 2026 plan, this time of year` };
 }
 
+/** What the same week last year took in, in cents, or null when nobody has told us. */
+export function lastYear(s: Sales, week: LocalDate): number | null {
+  const known = s.weeks[addDays(week, -364)];
+  if (known) return known;
+  const { year, period } = periodOf(week);
+  const actual = s.history && year === 2026 ? HISTORY[s.history].actual2025[period] : null;
+  return actual ? actual * 100 : null;
+}
+
 export interface Projection {
   cents: number;
   base: Anchor;

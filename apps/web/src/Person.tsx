@@ -1,4 +1,4 @@
-import { LEVELS, LEVEL_NAMES, levelOf, whoSetsPay, type Level } from "./access.js";
+import { levelsHere, levelName, levelOf, whoSetsPay, type Level } from "./access.js";
 import { useAccess } from "./Access.js";
 import { useState, type ReactNode } from "react";
 import { LOCAL_MINIMUM_WAGES, addDays, dateOf, type LocalDate, type Location, type StaffMember } from "@rpm/core";
@@ -151,7 +151,7 @@ export function Person({ p, view, writeups, house, employees, team, edit, save, 
   const access = useAccess();
   const seePay = access.can("seePay");
   const mayEdit = access.can("people");
-  const level = levelOf(p);
+  const level = levelOf(access.rules, p);
   const today = localToday();
   const m = view.minutes.get(p.id);
   const shifts = view.week.shifts.filter((s) => s.employeeId === p.id).sort((a, b) => a.start.localeCompare(b.start));
@@ -232,7 +232,7 @@ export function Person({ p, view, writeups, house, employees, team, edit, save, 
           </section>}
           {access.level === "owner" && <section>
             <h2>Access</h2>
-            <label className="field">What they can see in the app<select value={level} onChange={(e) => save({ ...p, level: e.target.value as Level }, `${p.name}: ${LEVEL_NAMES[e.target.value as Level]}`)}>{LEVELS.map((l) => <option key={l} value={l}>{LEVEL_NAMES[l]}</option>)}</select></label>
+            <label className="field">What they can see in the app<select value={level} onChange={(e) => save({ ...p, level: e.target.value as Level }, `${p.name}: ${levelName(access.rules, e.target.value as Level)}`)}>{levelsHere(access.rules).map((l) => <option key={l} value={l}>{levelName(access.rules, l)}</option>)}</select></label>
             <a className="link" href="#access">See what each level can do</a>
           </section>}
           {SECTIONS.map((s) => (

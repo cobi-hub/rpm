@@ -1,8 +1,11 @@
-import { can, canOpen, LEVEL_WORDS, type Level, type Rules } from "./access.js";
+import { can, canOpen, levelWords, type Level, type Rules } from "./access.js";
 import { Access, AccessContext } from "./Access.js";
+import { HouseContext, HouseRules } from "./HouseRules.js";
+import { HOUSE_RULES, dueOut, type HouseRules as Ways } from "./houserules.js";
+import { SIDES, SIDE_NAMES, sideOf, sideOfPerson, type Side, inFocus, type Focus } from "./sides.js";
 import { assignFaces } from "./faces.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { addDays, autoFill, type LaborTemplate, type LocalDate, type StaffMember } from "@rpm/core";
+import { addDays, autoFill, type LaborTemplate, type LocalDate, type StaffMember, type AssignedShift } from "@rpm/core";
 import { Talk, useAssistant } from "./Assistant.js";
 import { Budget } from "./Budget.js";
 import { useClaude } from "./claude.js";
@@ -45,7 +48,7 @@ const TABS = [
   { id: "budget", label: "Budget", icon: "dollar" },
 ] as const;
 /** Screens without a tab of their own light up the tab they belong to. */
-const UNDER: Partial<Record<Screen, Screen>> = { writeups: "team", import: "team", company: "home", access: "home", payday: "home", inbox: "home", tonight: "home", owner: "home", hiring: "team", cases: "team", staffapp: "team" };
+const UNDER: Partial<Record<Screen, Screen>> = { writeups: "team", import: "team", company: "home", access: "home", rules: "home", payday: "home", inbox: "home", tonight: "home", owner: "home", hiring: "team", cases: "team", staffapp: "team" };
 const screenFromHash = (): Screen => {
   const at = location.hash.slice(1).split("/")[0];
   // The old positions page: everyone's pay is on Team now.
@@ -73,6 +76,14 @@ const beenHere = () => { try { return localStorage.getItem(VISITED) === "1"; } c
 const rememberVisit = () => { try { localStorage.setItem(VISITED, "1"); } catch { /* only a preference */ } };
 export const newId = () => crypto.randomUUID().slice(0, 12);
 
+/** Which halves of the house a change to the shifts touches. */
+function sidesChanged(before: readonly AssignedShift[], after: readonly AssignedShift[]): Side[] {
+  const was = new Map(before.map((s) => [s.id, s]));
+  const now = new Map(after.map((s) => [s.id, s]));
+  const moved = [...after.filter((s) => was.get(s.id) !== s), ...before.filter((s) => !now.has(s.id))];
+  return [...new Set(moved.flatMap((s) => [s.roleId, was.get(s.id)?.roleId ?? s.roleId]).map(sideOf))];
+}
+
 interface Change {
   path: string;
   before: Doc | null;
@@ -89,6 +100,8 @@ export function App({ saved }: { saved: Partial<UiState> }) {
   const [ideas, setIdeas] = useState(false);
   /** Only the owner has the app today, so another level is something the owner is trying out. */
   const [level, setLevel] = useState<Level>("owner");
+  /** Which half a manager runs. Real sign-ins will read it from their position. */
+  const [side, setSide] = useState<Side>("FOH");
   const [ui, setUi] = useState<UiState>({ weekStart: nextMonday(localToday()), by: "position", day: 0, planId: "current", draft: null, writeup: null, company: null, stage: null, ...saved });
   const [selection, setSelection] = useState<Selection | null>(null);
   const [undo, setUndo] = useState<{ label: string; changes: Change[] }[]>([]);
@@ -134,6 +147,9 @@ export function App({ saved }: { saved: Partial<UiState> }) {
   const setup = data.docs["setup"]?.["main"] as unknown as Setup | undefined;
   const company = data.docs["company"]?.["main"] as unknown as Company | undefined;
   const rules = ((data.docs["setup"]?.["access"] as unknown as { rules?: Rules } | undefined)?.rules) ?? {};
+  const ways: Ways = useMemo(() => ({ ...HOUSE_RULES, ...(data.docs["setup"]?.["house"] as unknown as Partial<Ways> | undefined) }), [data.docs]);
+  /** The halves this person may change on the schedule. */
+  const mine = SIDES.filter((s) => level !== "manager" || s === side || can(rules, level, "otherSide"));
   const open = (s: Screen) => canOpen(rules, level, s);
   const seeAs = (l: Level) => {
     setLevel(l);
@@ -156,7 +172,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
   const week = weekOf(ui.weekStart);
   const template = week.status === "set" && week.budget ? week.budget : plan(week.planId);
   const nearby = useMemo(() => [-7, 7].flatMap((d) => weekOf(addDays(ui.weekStart, d)).shifts), [weekOf, ui.weekStart]);
-  const view = useMemo(() => viewWeek(house, ui.weekStart, week, template, staff, nearby), [house, ui.weekStart, week, template, staff, nearby, positions]);
+  const view = useMemo(() => viewWeek(house, ui.weekStart, week, template, staff, nearby, ways.restHours), [house, ui.weekStart, week, template, staff, nearby, positions, ways.restHours]);
 
   /** Every change goes through here, so every change can be undone. */
   const commit = (label: string, writes: { path: string; data: object | null }[]) => {
@@ -170,8 +186,12 @@ export function App({ saved }: { saved: Partial<UiState> }) {
     setToast({ text: label, undoable: true });
   };
   const saveWeek = (label: string, next: Partial<Week>) => {
-    const { budget: _old, ...rest } = week;
-    commit(label, [{ path: weekPath(ui.weekStart), data: { ...rest, status: "draft", ...next } }]);
+    const { budget: _old, asked: _asked, ready, ...rest } = week;
+    const touched = next.shifts ? sidesChanged(week.shifts, next.shifts) : [];
+    const theirs = touched.find((s) => !mine.includes(s));
+    if (theirs) return setToast({ text: `You can't change ${SIDE_NAMES[theirs].toLowerCase()}`, undoable: false });
+    const still = (ready ?? []).filter((s) => !touched.includes(s));
+    commit(label, [{ path: weekPath(ui.weekStart), data: { ...rest, ...(still.length ? { ready: still } : {}), status: "draft", ...next } }]);
   };
   const undoLast = () => {
     const last = undo.at(-1);
@@ -216,13 +236,13 @@ export function App({ saved }: { saved: Partial<UiState> }) {
     patch({ writeup: blankWriteup(d) });
     go("writeups");
   };
-  const fill = (): string => {
+  const fill = (focus: Focus = { side: mine.length > 1 ? "all" : mine[0]!, roles: [] }): string => {
     const none = (text: string) => {
       setToast({ text, undoable: false });
       return text;
     };
     if (week.status === "set") return none("That week is already set. Reopen it first.");
-    const r = autoFill(view.ctx, week.shifts, newId);
+    const r = autoFill({ ...view.ctx, template: { ...view.ctx.template, lines: view.ctx.template.lines.filter((l) => inFocus(l.roleId, focus)) } }, week.shifts, newId);
     if (!r.filled) return none(people.length ? "There was nothing left that could be filled without overtime." : "Add your team first.");
     const text = r.unfilled ? `Filled ${r.filled}. ${r.unfilled} still open` : `Filled all ${r.filled}`;
     saveWeek(text, { shifts: r.shifts });
@@ -230,17 +250,17 @@ export function App({ saved }: { saved: Partial<UiState> }) {
   };
   const lastWeek = weekOf(addDays(ui.weekStart, -7));
   /** Puts last week's names on the same days, in place of anything already here. */
-  const duplicate = (): string => {
+  const duplicate = (focus: Focus = { side: mine.length > 1 ? "all" : mine[0]!, roles: [] }): string => {
     const none = (text: string) => {
       setToast({ text, undoable: false });
       return text;
     };
     if (week.status === "set") return none("That week is already set. Reopen it first.");
-    const next = carryOver(lastWeek, staff, newId);
+    const next = carryOver(lastWeek, staff, newId).filter((s) => inFocus(s.roleId, focus));
     if (!next.length) return none("Nobody was scheduled last week, so there's nothing to duplicate.");
-    const left = lastWeek.shifts.length - next.length;
+    const left = lastWeek.shifts.filter((s) => inFocus(s.roleId, focus)).length - next.length;
     const text = `Duplicated last week, ${next.length} ${next.length === 1 ? "shift" : "shifts"}${left ? `. ${left} belonged to people who left` : ""}`;
-    saveWeek(text, { shifts: next });
+    saveWeek(text, { shifts: [...week.shifts.filter((s) => !inFocus(s.roleId, focus)), ...next] });
     return text;
   };
   const demo = (data.docs["company"]?.["demo"] as unknown as Demo | undefined) ?? {};
@@ -253,10 +273,13 @@ export function App({ saved }: { saved: Partial<UiState> }) {
     const { [id]: _old, ...rest } = demo.done ?? {};
     saveDemo({ done: value === null ? rest : { ...rest, [id]: value } }, label);
   };
+  const due = dueOut(ways, ui.weekStart);
+  const late = (text: string) => (due && due < localToday() && ui.weekStart > localToday() ? `${text} It was due out ${dayDate(due)}.` : text);
   /** What is really waiting in this restaurant, for the top of the inbox. */
   const waitingHere = (): RealItem[] => [
     ...writeups.filter(waiting).map((w) => ({ title: `${w.name}'s write-up`, body: `${stateOf(w)}. ${w.reason}, ${dayDate(w.date)}.`, action: "Open", topic: "inWriteups" as const, go: () => { patch({ writeup: w }); go("writeups"); } })),
-    ...(people.length && week.status !== "set" ? [{ title: "Next week's schedule isn't set", body: view.noBudget ? "Say how many people each day needs first." : `${view.open.length} open ${view.open.length === 1 ? "shift" : "shifts"}.`, action: view.noBudget ? "Create a budget" : "Open", topic: "inSchedule" as const, go: () => go(view.noBudget ? "budget" : "schedule") }] : []),
+    ...Object.entries(data.docs["weeks"] ?? {}).flatMap(([id, w]) => { const asked = (w as unknown as Week).asked; const start = id.slice(HOUSE_ID.length + 1) as LocalDate; return asked ? [{ title: `The week of ${dayDate(start)} needs your OK`, body: `It has ${asked}.`, action: "Look at it", topic: "inBusiness" as const, go: () => { patch({ weekStart: start }); setSelection({ kind: "set" }); go("schedule"); } }] : []; }),
+    ...(people.length && week.status !== "set" && !week.asked ? [{ title: "Next week's schedule isn't set", body: late(view.noBudget ? "Say how many people each day needs first." : `${view.open.length} open ${view.open.length === 1 ? "shift" : "shifts"}.`), action: view.noBudget ? "Create a budget" : "Open", topic: "inSchedule" as const, go: () => go(view.noBudget ? "budget" : "schedule") }] : []),
     ...(view.overtimeIds.size ? [{ title: "Overtime on the schedule", body: [...view.overtimeIds].map((id) => people.find((p) => p.id === id)?.name).filter(Boolean).join(", "), action: "Fix it", topic: "inSchedule" as const, go: () => go("schedule") }] : []),
   ];
   const saveCompany = (s: Omit<Setup, "step">, c: Company) => {
@@ -289,10 +312,11 @@ export function App({ saved }: { saved: Partial<UiState> }) {
       ...view.fixes.flatMap((f) => { if (f.kind !== "watch") return []; const t = watchText(f.who, f.watch, house); return [`Schedule warning: ${t.title} ${t.body}`]; }),
       ...(!open("budget") ? [] : [`Sales${sampleSales.size ? " (sample figures, the register isn't connected yet; say so if you quote them)" : ""}: last weeks ${Object.entries(sales.weeks).sort().slice(-4).map(([w, c]) => `week of ${w} ${usd(c)}`).join(", ") || "none"}. Projected for the week being viewed: ${(() => { const p = project(sales, ui.weekStart); return p ? `${usd(p.cents)}, from ${p.base.from}` : "unknown"; })()}.`]),
       `Openers and closers this week: ${week.shifts.filter((s) => s.part).map((s) => `${people.find((p) => p.id === s.employeeId)?.name ?? "someone who left"} ${s.part === "open" ? "opens" : "closes"} ${dayDate(s.start.slice(0, 10) as LocalDate)}`).join(", ") || "none marked"}.`,
+      `House rules: swaps ${ways.swapAlone ? "that meet the rules go through without a manager" : "always need a manager's yes"}; rest warning under ${ways.restHours} hours; schedule out ${ways.outDays} days ahead; days off asked for ${ways.askDays} days ahead. They are changed on the screen called House rules.`,
       `Overtime: ${[...view.overtimeIds].map((id) => `${people.find((p) => p.id === id)?.name} ${hrs(view.minutes.get(id)!.overtime)}h`).join(", ") || "none"}.`,
       `Open shifts: ${Object.entries(view.open.reduce<Record<string, number>>((m, o) => { const k = `${roleName(o.roleId)} on ${dayDate(o.start.slice(0, 10) as LocalDate)}`; m[k] = (m[k] ?? 0) + 1; return m; }, {})).map(([k, n]) => `${n} ${k}`).join(", ") || "none"}.`,
       ...(!open("writeups") ? [] : [`Write-ups: ${writeups.slice(0, 20).map((w) => `${w.name} ${w.date} ${w.reason}, ${stateOf(w).toLowerCase()}`).join("; ") || "none"}.`]),
-      ...(level === "owner" ? [] : [`The person asking has the access of ${LEVEL_WORDS[level]}.${can(rules, level, "seePay") ? "" : " They may not be told what anyone is paid."}`]),
+      ...(level === "owner" ? [] : [`The person asking has the access of ${levelWords(rules, level)}.${can(rules, level, "seePay") ? "" : " They may not be told what anyone is paid."}`]),
     ];
     return lines.join("\n");
   };
@@ -324,8 +348,8 @@ export function App({ saved }: { saved: Partial<UiState> }) {
     : null;
 
   return (
-    <AccessContext.Provider value={{ level, rules }}><div className="app">
-      {level !== "owner" && <div className="viewing" role="status"><span>You're seeing the app as {LEVEL_WORDS[level]}</span><button onClick={() => { seeAs("owner"); if (level === "employee") location.hash = "#access"; }}>Back to owner</button></div>}
+    <AccessContext.Provider value={{ level, rules, side }}><HouseContext.Provider value={ways}><div className="app">
+      {level !== "owner" && <div className="viewing" role="status"><span>You're seeing the app as {levelWords(rules, level)}</span>{level === "manager" && <span className="halves">{SIDES.map((s) => <button key={s} aria-pressed={s === side} onClick={() => { setSide(s); setSelection(null); }}>{SIDE_NAMES[s]}</button>)}</span>}<button onClick={() => { seeAs("owner"); if (level === "employee") location.hash = "#access"; }}>Back to owner</button></div>}
       {data.ready && stage !== "opening" && level !== "employee" && <header className="top">
         <div className="wrap bar">
           {!stage && <Menu current={tab} alerts={{ payday: demoWeek(lastFullWeek(), house, demo).open.length }} startOver={() => setStartingOver(true)} />}
@@ -377,6 +401,8 @@ export function App({ saved }: { saved: Partial<UiState> }) {
         level === "employee" ? <StaffApp demo={demo} act={act} /> : <main className="wrap narrow"><h1>This isn't part of your access</h1><p className="note">Ask the owner if you need it.</p><a className="secondary" href="#home">Go home</a></main>
       ) : tab === "access" ? (
         <Access rules={rules} team={people as PersonFile[]} seeAs={seeAs} save={(r, label) => commit(label, [{ path: "setup/access", data: { rules: r } }])} />
+      ) : tab === "rules" ? (
+        <HouseRules save={(r, label) => commit(label, [{ path: "setup/house", data: r }])} />
       ) : tab === "home" ? (
         <Home
           it={it} view={view} people={people.length} nextWeek={ui.weekStart}
@@ -417,7 +443,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
           />
           <button className="link" onClick={() => patch({ stage: "opening" })}>Go through setup again</button> <button className="link bad" onClick={() => setStartingOver(true)}>Start over from scratch</button></main>
         </>
-      ) : tab === "team" && editPerson ? (
+      ) : tab === "team" && editPerson && (level !== "manager" || can(rules, level, "bothSides") || sideOfPerson(editPerson) === side) ? (
         <Person
           key={editPerson.id} p={editPerson} view={view} house={house} employees={people.length} team={people as PersonFile[]} writeups={writeups.filter((w) => w.personId === editPerson.id)}
           edit={() => patch({ draft: draftOf(editPerson) })} save={(p, label) => commit(label, [{ path: `people/${p.id}`, data: p }])}
@@ -439,13 +465,15 @@ export function App({ saved }: { saved: Partial<UiState> }) {
         />
       ) : (
         <Schedule
-          twoPlans={hasSecond} openCard={setCard}
+          twoPlans={hasSecond} openCard={setCard} sales={sales}
           view={view} by={ui.by} setBy={(by) => patch({ by })} day={ui.day} setDay={(day) => patch({ day })}
           goTo={(weekStart) => { patch({ weekStart }); setSelection(null); }}
-          previous={lastWeek} duplicate={duplicate}
+          previous={lastWeek} duplicate={duplicate} key={`${level}${side}`}
           selection={selection} select={setSelection}
           saveWeek={saveWeek}
           setWeek={() => { saveWeek("Schedule set", { status: "set", budget: template }); setSelection(null); }}
+          ask={(why, who) => { saveWeek(`Waiting for ${who} to approve`, { asked: why }); setSelection(null); }}
+          sayReady={(s, on) => saveWeek(`${SIDE_NAMES[s]} ${on ? "is ready" : "isn't ready yet"}`, { ready: [...(week.ready ?? []).filter((x) => x !== s), ...(on ? [s] : [])] })}
           fill={fill}
           loadSample={loadSample}
           say={(text) => setToast({ text, undoable: false })}
@@ -476,7 +504,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
           {toast.undoable && <button onClick={undoLast}>Undo</button>}
         </div>
       )}
-    </div></AccessContext.Provider>
+    </div></HouseContext.Provider></AccessContext.Provider>
   );
 }
 

@@ -42,9 +42,9 @@ describe("access levels", () => {
     expect(nobody(setBox({}, "owner", "gmPay", false)).map((p) => p.id)).toEqual(["gmPay"]);
   });
   it("reads a level from the position until the owner sets one", () => {
-    expect(levelOf(person(), ["General Manager"])).toBe("gm");
-    expect(levelOf(person(), ["Floor manager"])).toBe("manager");
-    expect(levelOf(person(), ["Runner"])).toBe("employee");
-    expect(levelOf(person({ level: "hr" }), ["Runner"])).toBe("hr");
+    expect(levelOf({}, person(), ["General Manager"])).toBe("gm");
+    expect(levelOf({}, person(), ["Floor manager"])).toBe("manager");
+    expect(levelOf({}, person(), ["Runner"])).toBe("employee");
+    expect(levelOf({}, person({ level: "hr" }), ["Runner"])).toBe("hr");
   });
 });

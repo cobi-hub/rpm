@@ -10,6 +10,9 @@ export interface Demo {
   done?: Record<string, string>;
   /** Some houses don't pool: everyone keeps the tips from their own checks. */
   direct?: boolean;
+  /** With no pool, people who take checks still give a share to those who don't. */
+  tipOut?: boolean;
+  tipOutPct?: number;
   method?: TipMethod;
   /** A private party's service charge goes only to the people who worked it. */
   events?: boolean;
@@ -109,10 +112,32 @@ export interface DemoWeek {
   overtimeMinutes: number;
   laborCents: number;
 }
+/** A starting figure only. Cobi hasn't said how tipping out works without a pool. */
+export const TIP_OUT_PCT = 10;
 /** Who takes checks. Everyone else gets nothing when tips aren't pooled. */
 const TAKES_CHECKS = new Set(["captain", "bartender", "somm"]);
+/** Everyone who takes checks gives this share of their tips to the people who don't, split by hours. Every cent still lands somewhere. */
+function tipOut(shares: TipShare[], pct: number): TipShare[] {
+  const helpers = shares.filter((s) => !TAKES_CHECKS.has(s.roleId) && s.minutes > 0);
+  if (!pct || !helpers.length) return shares;
+  const minutes = helpers.reduce((n, s) => n + s.minutes, 0);
+  const cut = (c: number) => Math.floor((c * pct) / 100);
+  const given = shares.filter((s) => !helpers.includes(s)).reduce((n, s) => ({ cc: n.cc + cut(s.ccCents), cash: n.cash + cut(s.cashCents) }), { cc: 0, cash: 0 });
+  let [doneMinutes, cc, cash] = [0, 0, 0];
+  return shares.map((s) => {
+    let next: { ccCents: number; cashCents: number };
+    if (helpers.includes(s)) {
+      doneMinutes += s.minutes;
+      const upTo = (total: number) => Math.round((total * doneMinutes) / minutes);
+      next = { ccCents: s.ccCents + upTo(given.cc) - cc, cashCents: s.cashCents + upTo(given.cash) - cash };
+      [cc, cash] = [upTo(given.cc), upTo(given.cash)];
+    } else next = { ccCents: s.ccCents - cut(s.ccCents), cashCents: s.cashCents - cut(s.cashCents) };
+    const totalCents = next.ccCents + next.cashCents;
+    return { ...s, ...next, totalCents, tipsPerHourCents: Math.round((totalCents * 60) / s.minutes) };
+  });
+}
 /** No pool: each person's tips are what their own checks brought in. The sizes of the checks are made up. */
-function ownTips(date: LocalDate, card: number, cash: number, minutes: Map<string, number>, anaUnderTheo: boolean): TipShare[] {
+function ownTips(date: LocalDate, card: number, cash: number, minutes: Map<string, number>, anaUnderTheo: boolean, pct: number): TipShare[] {
   const who = [...minutes].map(([employeeId, m]) => ({ employeeId, roleId: demoPerson(employeeId).roles[0]!.roleId, minutes: m }));
   const sales = who.filter((p) => TAKES_CHECKS.has(p.roleId)).map((p, i) => ({ ...p, minutes: p.minutes * (85 + ((i * 17 + Number(date.slice(-2)) * 7) % 31)) }));
   const { shares } = allocateTipPool({ poolId: date, ccTipsCents: card, cashTipsCents: cash, method: "hours", roles: DEMO_ROLES, participants: sales });
@@ -121,9 +146,9 @@ function ownTips(date: LocalDate, card: number, cash: number, minutes: Map<strin
     const total = s?.totalCents ?? 0;
     return { ...p, points: 0, weight: 0, ccCents: s?.ccCents ?? 0, cashCents: s?.cashCents ?? 0, totalCents: total, tipsPerHourCents: Math.round((total * 60) / p.minutes) };
   });
-  if (!anaUnderTheo) return own;
+  if (!anaUnderTheo) return tipOut(own, pct);
   const ana = own.find((s) => s.employeeId === "demo-ana")!;
-  return own.filter((s) => s !== ana).map((s) => (s.employeeId === "demo-theo" ? { ...s, ccCents: s.ccCents + ana.ccCents, cashCents: s.cashCents + ana.cashCents, totalCents: s.totalCents + ana.totalCents } : s));
+  return tipOut(own.filter((s) => s !== ana).map((s) => (s.employeeId === "demo-theo" ? { ...s, ccCents: s.ccCents + ana.ccCents, cashCents: s.cashCents + ana.cashCents, totalCents: s.totalCents + ana.totalCents } : s)), pct);
 }
 
 /** One line a person, even when they shared in two pools that day. */
@@ -179,7 +204,7 @@ export function demoWeek(week: LocalDate, house: Location, demo: Demo): DemoWeek
     const date = addDays(week, n);
     const minutes = new Map<string, number>();
     for (const p of list) if (p.date === date && !(p.id === "ana2" && !demo.direct && !chosen("ana"))) minutes.set(p.personId, (minutes.get(p.personId) ?? 0) + between(p.start, p.end ?? p.to));
-    if (demo.direct) return { date, cardCents: card, cashCents: cash, shares: ownTips(date, card, cash, minutes, n === 2 && !chosen("ana")), pools: [], open: open.filter((i) => i.date === date).length };
+    if (demo.direct) return { date, cardCents: card, cashCents: cash, shares: ownTips(date, card, cash, minutes, n === 2 && !chosen("ana"), demo.tipOut ? demo.tipOutPct ?? TIP_OUT_PCT : 0), pools: [], open: open.filter((i) => i.date === date).length };
     const split = (name: string, ccTipsCents: number, cashTipsCents: number, who: ReadonlyMap<string, number>) => ({ name, cents: ccTipsCents + cashTipsCents, people: who.size, ...allocateTipPool({
       poolId: `${date}-${name}`, ccTipsCents, cashTipsCents, method: demo.method ?? "points_x_hours", roles,
       participants: [...who].map(([employeeId, m]) => ({ employeeId, roleId: demoPerson(employeeId).roles[0]!.roleId, minutes: m })),

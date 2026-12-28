@@ -1,6 +1,6 @@
 import type { StaffMember } from "@rpm/core";
 
-export const SCREENS = ["home", "schedule", "team", "budget", "writeups", "import", "company", "payday", "inbox", "tonight", "hiring", "cases", "owner", "staffapp", "access"] as const;
+export const SCREENS = ["home", "schedule", "team", "budget", "writeups", "import", "company", "payday", "inbox", "tonight", "hiring", "cases", "owner", "staffapp", "access", "rules"] as const;
 export type Screen = (typeof SCREENS)[number];
 
 export type Intent =
@@ -63,6 +63,7 @@ function writeUp(text: string, staff: readonly StaffMember[]): Intent | null {
 }
 
 const GO: [RegExp, Screen][] = [
+  [/\b(house|swap|swapping) rules?\b|\btoggles\b/, "rules"],
   [/\baccess\b|\bpermissions?\b/, "access"],
   [/\bimport\b|\bupload (my|the|our) (team|staff|roster)/, "import"],
   [/\bwrite[\s-]?ups\b/, "writeups"],

@@ -138,3 +138,18 @@ Cobi asked for the original wireframes to be pulled in. These were missing or cu
 - "See the app as" shows any level. It is a view, not a lock. Real locks need sign-ins and our own server, because the artifact's database only knows its owner and editors and can't hide one person's pay from another.
 - Cobi: guest ratings come from Resy and Bilt.
 - Cobi: staff clock in on a shared iPad at the restaurant, never on a phone. A restaurant that clocks in on its POS can keep doing that and RPM reads the hours. The staff app has no clock-in button.
+
+## House rules, sides of the house and the roster (Dec 28, 2026)
+
+From Cobi on a call unless marked as ours.
+
+- **Toggles over fixed answers.** How a restaurant runs is a setting on House rules (`houserules.ts`). What the law requires has no switch. Starting values for rest (10 hours), deadlines, and approval limits ($500 over, 5 hours of overtime) are ours.
+- **Swaps.** Same position and no overtime goes through alone. Anything else, or everything when approval is on, comes as a yes or no.
+- **Who runs it.** A general manager, a chef (ROMY) or the owner. A chef who runs it gets what a general manager gets. That only the owner changes that chef's pay is ours.
+- **Front and back of house.** One schedule, each side can be built by its own manager. Seeing or changing the other side is a tick box.
+- **Team is only a roster.** Sort by name or position, pick a side, clear. Availability and hours live in Schedule.
+- **Messages.** To one person or a group. RPM can't send yet, so it opens the phone's or Mac's own Messages or Mail. Group mail uses bcc so nobody sees anyone else's address.
+- **Narrowing by position** in Schedule and Budget never changes the totals at the top, so it can't hide a week that is over.
+- **Sales under the days.** Same week last year and projected, in dollars and covers, plus bookings and private events. Can be hidden. Daily splits, covers, bookings and events are samples until connected. Seeing them is a tick box, on for managers (ours).
+- **Tipping out with no pool** is a toggle, off to start. Cobi doesn't know the answer yet.
+- **Next: sign-in with Face ID** on people's own devices, where the device checks the face and RPM never holds it. No face matching on the shared iPad until Carolyn answers.

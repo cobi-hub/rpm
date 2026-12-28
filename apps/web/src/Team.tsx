@@ -3,10 +3,12 @@ import { formatCents, minimumWageFor, JURISDICTIONS, type Location, type StaffMe
 import { levelOf, whoSetsPay } from "./access.js";
 import { useAccess } from "./Access.js";
 import { newId } from "./App.js";
-import { ALL_ROLES, DAY, ROLES, hrs, roleName, type WeekView } from "./model.js";
+import { ALL_ROLES, DAY, ROLES, roleName, type WeekView } from "./model.js";
 import { Avatar, type PersonFile } from "./Person.js";
+import { MessagePanel, type MessageTo } from "./Message.js";
+import { SIDES, SIDE_NAMES, focusName, holdsIn, inFocus, sideOfPerson, type Focus, type Shown } from "./sides.js";
 import { SUGGESTIONS, moreSuggestions, positionId, sharedRate } from "./positions.js";
-import { Icon, Panel } from "./ui.js";
+import { Icon, Panel, Segmented } from "./ui.js";
 
 export type SavePerson = (p: StaffMember, isNew: boolean, names: Record<string, string>) => void;
 export interface PersonDraft {
@@ -36,7 +38,7 @@ export const rateOf = (r: StaffMember["roles"][number]) => r.rateCents ?? role(r
 
 /** Everyone's pay is their own, so it is always read from the person. */
 export const Pay = ({ p }: { p: StaffMember }) => (
-  <span className="pay">{p.roles.some((r) => rateOf(r) > 0) ? <><b>{p.roles.map((r) => (rateOf(r) > 0 ? `$${money(rateOf(r))}` : "–")).join(" / ")}</b> an hour</> : <span className="warn">Add pay</span>}</span>
+  <span className="pay">{p.roles.some((r) => rateOf(r) > 0) ? <><b>{p.roles.map((r) => (rateOf(r) > 0 ? `$${money(rateOf(r))}` : "–")).join(" / ")}</b><i> an hour</i></> : <span className="warn">Add pay</span>}</span>
 );
 
 export const draftOf = (p: PersonFile): PersonDraft => ({
@@ -44,28 +46,52 @@ export const draftOf = (p: PersonFile): PersonDraft => ({
   days: [...p.availableDays], max: String(p.maxWeeklyHours), phone: p.phone ?? "", email: p.email ?? "", started: p.started ?? "", emergency: p.emergency ?? "", wants: p.wants ? String(p.wants) : "", notes: p.notes ?? "",
 });
 
+type Sort = "name" | "position";
+
+/** The roster: who is on the team and what they do. Hours and days off live in Schedule. */
 export function Team({ staff, view, draft, setDraft, save, loadSample }: {
   staff: StaffMember[]; view: WeekView; draft: PersonDraft | null; setDraft: (d: PersonDraft | null) => void;
   save: SavePerson; loadSample: () => void;
 }) {
   const [find, setFind] = useState("");
+  const [sort, setSort] = useState<Sort>("name");
+  const [side, setSide] = useState<Shown>("all");
+  const [message, setMessage] = useState<MessageTo | null>(null);
   const access = useAccess();
   const mayEdit = access.can("people");
-  const active = staff.filter((p) => p.active);
-  const shown = active.filter((p) => `${p.name} ${p.roles.map((r) => roleName(r.roleId)).join(" ")}`.toLowerCase().includes(find.trim().toLowerCase()));
+  const active = staff.filter((p) => p.active && access.sees.includes(sideOfPerson(p)));
+  const focus: Focus = { side, roles: [] };
+  const shown = active
+    .filter((p) => holdsIn(p, focus) && `${p.name} ${p.roles.map((r) => roleName(r.roleId)).join(" ")}`.toLowerCase().includes(find.trim().toLowerCase()))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const main = (p: StaffMember) => (p.roles.find((r) => inFocus(r.roleId, focus)) ?? p.roles[0])?.roleId ?? "";
+  const order = ALL_ROLES.map((r) => r.id);
+  const groups = sort === "name" ? [{ id: "", list: shown }] : [...new Set(shown.map(main))].sort((a, b) => order.indexOf(a) - order.indexOf(b)).map((id) => ({ id, list: shown.filter((p) => main(p) === id) }));
   const sample = active.some((p) => p.id.startsWith("sample-"));
+  const changed = sort !== "name" || side !== "all" || find !== "";
+  const write = (to: MessageTo) => { setDraft(null); setMessage(to); };
 
   return (
     <>
       <section className="hero slim">
         <div className="wrap hero-row">
-          <div><h1>Team</h1><p>{active.length === 1 ? "1 person" : `${active.length} people`}. Who can work what and when{access.can("seePay") ? ", and for how much" : ""}.</p></div>
-          {mayEdit && <div className="hero-actions"><a className="ghost" href="#import"><Icon name="file" />Import</a><button className="primary light" onClick={() => setDraft(BLANK_PERSON)}><Icon name="plus" />Add person</button></div>}
+          <div><h1>Team</h1><p>{active.length === 1 ? "1 person" : `${active.length} people`}.</p></div>
+          <div className="hero-actions">
+            {active.length > 0 && <button className="ghost" aria-label="Message a group" onClick={() => write({ group: { side: access.sees.length < 2 ? access.sees[0]! : side, roles: [] } })}><Icon name="note" />Message<span className="wide"> a group</span></button>}
+            {mayEdit && <><a className="ghost" href="#import"><Icon name="file" />Import</a><button className="primary light" aria-label="Add person" onClick={() => { setMessage(null); setDraft(BLANK_PERSON); }}><Icon name="plus" />Add<span className="wide"> person</span></button></>}
+          </div>
         </div>
       </section>
-      <main className="wrap split">
+      <main className={(draft && mayEdit) || message ? "wrap split" : "wrap"}>
         <div className="work">
-          {active.length > 0 && <input id="find" className="search" type="search" placeholder="Find a name or position" aria-label="Find a name or position" value={find} onChange={(e) => setFind(e.target.value)} />}
+          {active.length > 0 && <>
+            <input id="find" className="search" type="search" placeholder="Find a name or position" aria-label="Find a name or position" value={find} onChange={(e) => setFind(e.target.value)} />
+            <div className="sorts">
+              <Segmented<Sort> label="Sort" value={sort} onChange={setSort} options={[{ id: "name", label: "By name" }, { id: "position", label: "By position" }]} />
+              {access.sees.length > 1 && <Segmented<Shown> label="Side of the house" value={side} onChange={setSide} options={[{ id: "all", label: "Everyone" }, ...SIDES.map((s) => ({ id: s, label: SIDE_NAMES[s] }))]} />}
+              {changed && <button className="link" onClick={() => { setSort("name"); setSide("all"); setFind(""); }}>Clear</button>}
+            </div>
+          </>}
           {sample && <p className="note">These are made-up people. Open one to put a real name on it, or remove it.</p>}
           {!active.length ? (
             <div className="card empty">
@@ -73,31 +99,23 @@ export function Team({ staff, view, draft, setDraft, save, loadSample }: {
               <p>Add your first person, import a list, or load made-up people to try the schedule.</p>
               <button className="secondary" onClick={loadSample}>Use sample people</button>
             </div>
-          ) : !shown.length ? <div className="card empty">Nobody matches “{find}”.</div> : (
-            <ul className="card roster">
-              {shown.map((p) => {
-                const m = view.minutes.get(p.id);
-                return (
-                  <li key={p.id}>
-                    <a href={`#team/${p.id}`}>
-                      <Avatar p={p as PersonFile} />
-                      <span className="who"><b>{p.name}</b><small>{p.roles.map((r) => roleName(r.roleId)).join(", ")}</small></span>
-                      {access.can("seePay") ? <Pay p={p} /> : <span />}
-                      <span className="week" role="img" aria-label={`Works ${p.availableDays.map((d) => DAY[d]).join(", ")}`}>{DAY.map((d, i) => <i key={d} className={p.availableDays.includes(i as Weekday) ? "on" : ""}>{d[0]}</i>)}</span>
-                      <span className={`load ${m?.overtime ? "warn" : ""}`}><b>{hrs(m?.worked ?? 0)}</b> of {p.maxWeeklyHours} hours</span>
-                      <Icon name="right" />
-                    </a>
-                  </li>
-                );
-              })}
-            </ul>
+          ) : !shown.length ? <div className="card empty">{find.trim() ? `Nobody matches “${find}”.` : `Nobody in ${focusName(focus).toLowerCase()} yet.`}</div> : (
+            groups.map(({ id, list }) => <section key={id} className="roster-group">{id && <h2>{roleName(id)} <small>{list.length}</small></h2>}<ul className="card roster">
+              {list.map((p) => (
+                <li key={p.id} className="person-row">
+                  <a href={`#team/${p.id}`}>
+                    <Avatar p={p as PersonFile} />
+                    <span className="who"><b>{p.name}</b><small>{p.roles.map((r) => roleName(r.roleId)).join(", ")}</small></span>
+                    {access.can("seePay") && <Pay p={p} />}
+                  </a>
+                  <button className="secondary" aria-label={`Message ${p.name}`} onClick={() => write({ person: p as PersonFile })}>Message</button>
+                </li>
+              ))}
+            </ul></section>)
           )}
         </div>
-        <aside className="side">
-          {draft && mayEdit ? <PersonForm key={draft.id ?? "new"} draft={draft} setDraft={setDraft} staff={staff} save={save} house={view.ctx.location} /> : (
-            <section className="thinking"><h2>How this is used</h2><p className="note">The schedule offers only people trained for the position. It ranks whoever is free with the fewest hours first and warns before anyone goes into overtime.</p></section>
-          )}
-        </aside>
+        {draft && mayEdit ? <aside className="side"><PersonForm key={draft.id ?? "new"} draft={draft} setDraft={setDraft} staff={staff} save={save} house={view.ctx.location} /></aside>
+          : message && <aside className="side"><MessagePanel key={"person" in message ? message.person.id : "group"} to={message} setTo={setMessage} staff={active} sees={access.sees} onClose={() => setMessage(null)} /></aside>}
       </main>
     </>
   );
@@ -110,7 +128,7 @@ export function PersonForm({ draft: d, setDraft, staff, save, house }: { house: 
   const existing = staff.find((p) => p.id === d.id);
   const roleIds = Object.keys(d.roles);
   const access = useAccess();
-  const level = levelOf((existing ?? { roles: [] }) as unknown as PersonFile, roleIds.map((id) => d.names?.[id] ?? roleName(id)));
+  const level = levelOf(access.rules, (existing ?? { roles: [] }) as unknown as PersonFile, roleIds.map((id) => d.names?.[id] ?? roleName(id)));
   /** They may edit this person, but not what they are paid. */
   const locked = !access.canSetPay(level);
   const max = Number(d.max);

@@ -39,6 +39,8 @@ export interface StaffingContext {
   template: LaborTemplate;
   /** Shifts in the weeks either side, so a Sunday close and a Monday open are seen together. */
   nearby?: ReadonlyArray<AssignedShift>;
+  /** How much rest this restaurant wants between days. 0 turns the warning off. */
+  minRestMinutes?: number;
 }
 
 /** Budgeted slots that have no name yet. More names than the budget calls for yields none, never a negative. */
@@ -127,7 +129,7 @@ export function rankCandidates(
       if (overlaps) status = "booked";
       else if (!p.availableDays.includes(weekdayOf(date))) status = "day_off";
       else if (premiumMinutes(after) > premiumMinutes(before)) status = "overtime";
-      else if (shortRests(around).some((r) => r.before === added || r.after === added)) status = "short_rest";
+      else if (shortRests(around, ctx.minRestMinutes).some((r) => r.before === added || r.after === added)) status = "short_rest";
       else if (longRuns(around).some((r) => r.first <= date && date <= r.last)) status = "long_run";
       else if (mine.some((s) => dateOf(s.start) === date)) status = "second_shift";
       else if (after.workedMinutes > p.maxWeeklyHours * 60) status = "over_max";

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { LocalDate, Location, TipMethod } from "@rpm/core";
-import { cents, demoPerson, demoRole, demoWeek, DEMO_ROLES, nightClosed, nightLeft, weekClosed, payrollText, byPosition, clockOut, type Act, type Demo, type DemoWeek, type Issue } from "./demo.js";
+import { TIP_OUT_PCT, cents, demoPerson, demoRole, demoWeek, DEMO_ROLES, nightClosed, nightLeft, weekClosed, payrollText, byPosition, clockOut, type Act, type Demo, type DemoWeek, type Issue } from "./demo.js";
 import { clock, DAY, dayDate, hrs, shortDate, usd } from "./model.js";
 import { SampleHero, Todo } from "./Sample.js";
 import { Panel, Segmented, Switch } from "./ui.js";
@@ -178,12 +178,16 @@ const METHODS: { id: TipMethod; label: string; sub: string }[] = [
 ];
 function Rules({ demo, setRules }: { demo: Demo; setRules: (d: Partial<Demo>, label: string) => void }) {
   const method = demo.method ?? "points_x_hours";
+  const pct = demo.tipOutPct ?? TIP_OUT_PCT;
   const pts = (id: string) => demo.points?.[id] ?? DEMO_ROLES.find((r) => r.id === id)!.tipPoints;
   const set = (id: string, n: number) => setRules({ points: { ...demo.points, [id]: n } }, `${demoRole(id)}: ${n} ${n === 1 ? "point" : "points"}`);
   return (
     <div className="narrow-in">
       <Switch label="Pool tips" note={demo.direct ? "Off. Everyone keeps the tips from their own checks." : "On. Tips go into one pool and are shared out."} on={!demo.direct} onChange={(on) => setRules({ direct: !on }, on ? "Tips are pooled" : "Everyone keeps their own tips")} />
-      {demo.direct ? <p>Each person's tips come straight from the checks under their name. People who don't take checks, like runners and hosts, get none this way.</p> : <>
+      {demo.direct ? <>
+        <Switch label="Tip out runners and hosts" note={demo.tipOut ? `On. People who take checks give ${pct}% of their tips to those who don't, shared by hours.` : "Off. People who don't take checks, like runners and hosts, get no tips."} on={!!demo.tipOut} onChange={(tipOut) => setRules({ tipOut }, tipOut ? "Runners and hosts are tipped out" : "No tipping out")} />
+        {demo.tipOut && <ul className="dues"><li className="due"><b>Share of each person's tips</b><div className="stepper"><button aria-label="One percent less" disabled={pct <= 1} onClick={() => setRules({ tipOutPct: pct - 1 }, `Tip out ${pct - 1}%`)}>−</button><b>{pct}%</b><button aria-label="One percent more" disabled={pct >= 40} onClick={() => setRules({ tipOutPct: pct + 1 }, `Tip out ${pct + 1}%`)}>+</button></div></li></ul>}
+      </> : <>
       <Switch label="Private parties have their own pool" note={demo.events ? "On. A party's service charge goes only to the people who worked it. See Thursday." : "Off. A party's service charge goes into the night's pool."} on={!!demo.events} onChange={(events) => setRules({ events }, events ? "Private parties are separate" : "Private parties join the pool")} />
       <Switch label="Lunch and dinner are separate" note={demo.meals ? "On. Each meal's tips go to the people who worked it. See Saturday." : "Off. The whole day is one pool."} on={!!demo.meals} onChange={(meals) => setRules({ meals }, meals ? "Lunch and dinner are separate" : "One pool for the day")} />
       <h2>How the pool is split</h2>

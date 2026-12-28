@@ -10,16 +10,21 @@ import type { Screen } from "./intents.js";
  */
 export const LEVELS = ["owner", "hr", "gm", "manager", "employee"] as const;
 export type Level = (typeof LEVELS)[number];
-export const LEVEL_NAMES: Record<Level, string> = { owner: "Owner", hr: "HR", gm: "General manager", manager: "Manager", employee: "Employee" };
+const LEVEL_NAMES: Record<Level, string> = { owner: "Owner", hr: "HR", gm: "General manager", manager: "Manager", employee: "Employee" };
 /** For the middle of a sentence. */
-export const LEVEL_WORDS: Record<Level, string> = { owner: "the owner", hr: "HR", gm: "the general manager", manager: "a manager", employee: "an employee" };
+const LEVEL_WORDS: Record<Level, string> = { owner: "the owner", hr: "HR", gm: "the general manager", manager: "a manager", employee: "an employee" };
 
-export type Permission = "schedule" | "budget" | "people" | "seePay" | "changePay" | "gmPay" | "payroll" | "writeups" | "hiring" | "cases" | "company";
-interface Box<Id extends string> { id: Id; group: string; label: string; note?: string; needs?: Permission; on: readonly Level[]; /** Levels that may never have it. */ never?: readonly Level[] }
+export type Permission = "schedule" | "budget" | "sales" | "people" | "seePay" | "changePay" | "gmPay" | "payroll" | "writeups" | "hiring" | "cases" | "company" | "houseRules" | "overLimit" | "bothSides" | "otherSide";
+interface Box<Id extends string> { id: Id; group: string; label: string; note?: string; needs?: Permission; on: readonly Level[]; /** Levels that may never have it. */ never?: readonly Level[]; /** Levels that always have it, so there is no box to tick. */ always?: readonly Level[] }
 
 export const PERMISSIONS: readonly Box<Permission>[] = [
   { id: "schedule", group: "Schedule and budget", label: "Build and set the schedule", on: ["owner", "gm", "manager"] },
+  { id: "bothSides", group: "Schedule and budget", label: "See front and back of house", note: "Unticked, a chef sees only the back and a floor manager only the front.", on: ["manager"], always: ["owner", "hr", "gm"] },
+  { id: "otherSide", group: "Schedule and budget", label: "Change the other side's schedule", note: "For a chef, that's front of house.", needs: "bothSides", on: [], always: ["owner", "hr", "gm"] },
+  { id: "houseRules", group: "Schedule and budget", label: "Set the house rules", note: "Shift swaps, deadlines and rest between shifts.", on: ["owner", "gm"] },
+  { id: "overLimit", group: "Schedule and budget", label: "Go past the budget and overtime limits", note: "Everyone else has to ask first.", needs: "schedule", on: ["owner"] },
   { id: "budget", group: "Schedule and budget", label: "Change the budget", needs: "seePay", on: ["owner", "gm"] },
+  { id: "sales", group: "Schedule and budget", label: "See sales, reservations and events", note: "Shown under the days on the schedule.", needs: "schedule", on: ["owner", "gm", "manager"] },
   { id: "people", group: "Team", label: "Add people and edit their details", on: ["owner", "hr", "gm"] },
   { id: "writeups", group: "Team", label: "Write people up", on: ["owner", "hr", "gm", "manager"] },
   { id: "hiring", group: "Team", label: "Hiring and new hire paperwork", on: ["owner", "hr", "gm"] },
@@ -47,15 +52,22 @@ export const TOPICS: readonly (Box<Topic> & { needs: Permission })[] = [
 export type Key = Permission | Topic;
 const BOXES: readonly Box<Key>[] = [...PERMISSIONS, ...TOPICS];
 /** Only what differs from the starting answers is saved, so a new permission starts sensibly everywhere. */
-export type Rules = Partial<Record<Level, Partial<Record<Key, boolean>>>>;
+export type Rules = Partial<Record<Level, Partial<Record<Key, boolean>>>> & { /** Who runs the restaurant where there is no general manager. A chef gets everything one would. "none": it goes to the owner. */ lead?: "chef" | "none" };
+/** Calls the general manager what this restaurant calls them. */
+export const said = (rules: Rules, text: string) => (rules.lead === "chef" ? text.replace(/General manager/g, "Chef").replace(/general manager/g, "chef") : text);
+export const levelName = (rules: Rules, l: Level) => said(rules, LEVEL_NAMES[l]);
+export const levelWords = (rules: Rules, l: Level) => said(rules, LEVEL_WORDS[l]);
+export const levelsHere = (rules: Rules) => LEVELS.filter((l) => l !== "gm" || rules.lead !== "none");
 
 const box = (k: Key) => BOXES.find((b) => b.id === k)!;
-export const offered = (level: Level) => BOXES.filter((b) => !b.never?.includes(level));
+export const offered = (level: Level) => BOXES.filter((b) => !b.never?.includes(level) && !b.always?.includes(level));
 
 export function can(rules: Rules, level: Level, key: Key): boolean {
   const b = box(key);
   if (level === "employee" || b.never?.includes(level)) return false;
+  if (b.always?.includes(level)) return true;
   if (b.needs && !can(rules, level, b.needs)) return false;
+  if (level === "owner" && rules.lead === "none" && TOPICS.some((t) => t.id === key) && can(rules, "gm", key)) return true;
   return rules[level]?.[key] ?? b.on.includes(level);
 }
 
@@ -67,13 +79,13 @@ export function setBox(rules: Rules, level: Level, key: Key, on: boolean): Rules
 }
 
 /** Things nobody would be able to do, so they can be pointed out. */
-export const nobody = (rules: Rules) => PERMISSIONS.filter((p) => !LEVELS.some((l) => can(rules, l, p.id)));
+export const nobody = (rules: Rules) => PERMISSIONS.filter((p) => !levelsHere(rules).some((l) => can(rules, l, p.id)));
 
 const fromNames = (names: readonly string[]): Level | null =>
   names.some((n) => /\bowner\b/i.test(n)) ? "owner" : names.some((n) => /\bgeneral manager\b|\bgm\b/i.test(n)) ? "gm" : names.some((n) => /\bhr\b|human resources/i.test(n)) ? "hr" : null;
 /** Set by the owner, or read from their position until then. */
-export const levelOf = (p: PersonFile, names: readonly string[] = p.roles.map((r: StaffMember["roles"][number]) => roleName(r.roleId))): Level =>
-  p.level ?? fromNames(names) ?? (isManager(p, names) ? "manager" : "employee");
+export const levelOf = (rules: Rules, p: PersonFile, names: readonly string[] = p.roles.map((r: StaffMember["roles"][number]) => roleName(r.roleId))): Level =>
+  p.level ?? (rules.lead === "chef" && names.some((n) => /\bchef\b/i.test(n) && !/\b(sous|partie)\b/i.test(n)) ? "gm" : null) ?? fromNames(names) ?? (isManager(p, names) ? "manager" : "employee");
 
 /** Nobody but an owner can touch the pay of someone at their own level, which covers their own. */
 export function canSetPay(rules: Rules, by: Level, target: Level): boolean {
@@ -81,9 +93,9 @@ export function canSetPay(rules: Rules, by: Level, target: Level): boolean {
   if (target === by || target === "owner" || target === "hr") return false;
   return can(rules, by, target === "gm" ? "gmPay" : "changePay");
 }
-export const whoSetsPay = (rules: Rules, target: Level) => LEVELS.filter((l) => canSetPay(rules, l, target)).map((l) => LEVEL_WORDS[l]).join(" or ") || "nobody right now";
+export const whoSetsPay = (rules: Rules, target: Level) => levelsHere(rules).filter((l) => canSetPay(rules, l, target)).map((l) => levelWords(rules, l)).join(" or ") || "nobody right now";
 
-const SCREEN_NEEDS: Partial<Record<Screen, Permission>> = { schedule: "schedule", tonight: "schedule", budget: "budget", import: "people", writeups: "writeups", hiring: "hiring", cases: "cases", payday: "payroll", company: "company", owner: "company" };
+const SCREEN_NEEDS: Partial<Record<Screen, Permission>> = { schedule: "schedule", tonight: "schedule", budget: "budget", import: "people", writeups: "writeups", hiring: "hiring", cases: "cases", payday: "payroll", company: "company", owner: "company", rules: "houseRules" };
 export function canOpen(rules: Rules, level: Level, screen: Screen): boolean {
   if (level === "employee") return screen === "staffapp";
   // Only an owner decides who gets in, so nobody can give themselves more.
