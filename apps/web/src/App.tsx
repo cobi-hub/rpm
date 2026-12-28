@@ -31,13 +31,15 @@ import { BLANK_BUDGET, DEFAULT_POSITIONS, averageRates, fitTemplate, openShifts,
 import { demoWeek, type Act, type Demo } from "./demo.js";
 import { Cases } from "./Cases.js";
 import { Hiring } from "./Hiring.js";
+import { asPerson, firstShifts, hiresIn, personIdOf, type Hire } from "./hire.js";
+import { banks } from "./leave.js";
 import { Inbox, sampleWork, waitingFor, type RealItem } from "./Inbox.js";
 import { Outstanding, Upcoming, type HomeItem } from "./Outlook.js";
 import { Retention } from "./Retention.js";
 import { Timeliness } from "./Timeliness.js";
 import { Menu, Rail } from "./Menu.js";
 import { Owner } from "./Owner.js";
-import { StaffApp } from "./StaffApp.js";
+import { StaffApp, type NewHire } from "./StaffApp.js";
 import { Tonight } from "./Tonight.js";
 import { Payday } from "./Payday.js";
 import { lastFullWeek, withSample } from "./pos.js";
@@ -282,6 +284,53 @@ export function App({ saved }: { saved: Partial<UiState> }) {
     return text;
   };
   const demo = (data.docs["company"]?.["demo"] as unknown as Demo | undefined) ?? {};
+  /** The staffing plan the week of a day runs on. */
+  const planOf = (d: LocalDate): LaborTemplate => {
+    const w = weekOf(mondayOf(d));
+    return w.status === "set" && w.budget ? w.budget : applyChanges(plan(w.planId), w.changes);
+  };
+  const saveHire = (h: Hire, label: string) => saveDemo({ hires: { ...demo.hires, [h.id]: h } }, label);
+  /** The paperwork is done: on the team, on the schedule and in their own app, in one step that one Undo takes back. */
+  const finishHire = (h: Hire) => {
+    if (!h.offer || h.personId) return;
+    const today = localToday();
+    const p = asPerson(h, h.offer, today);
+    const start = mondayOf(h.offer.firstDay);
+    const w = weekOf(start);
+    const mine = firstShifts(h, h.offer, w, planOf(h.offer.firstDay), newId);
+    const more = withPositions(list, [{ id: h.roleId, name: roleName(h.roleId), rateCents: h.offer.rateCents }]);
+    if (more) setPositions(more);
+    commit(`${h.name} is on the team and the schedule`, [
+      ...(more ? [{ path: "setup/positions", data: { list: more } }] : []),
+      { path: `people/${p.id}`, data: withPayHistory(undefined, p, today, newId) },
+      ...(mine.length ? [{ path: weekPath(start), data: { ...w, shifts: [...w.shifts, ...mine] } }] : []),
+      { path: "company/demo", data: { ...demo, hires: { ...demo.hires, [h.id]: { ...h, step: "hired", personId: p.id, ...(mine[0] ? { shiftId: mine[0].id } : {}) } } } },
+    ]);
+    patch({ weekStart: start, day: Math.round((Date.parse(h.offer.firstDay) - Date.parse(start)) / 86_400_000) });
+  };
+  /** Clears one made-up hire everywhere they turned up. */
+  const restartHire = (h: Hire) => {
+    const id = personIdOf(h);
+    const { [h.id]: _gone, ...hires } = demo.hires ?? {};
+    const done = Object.fromEntries(Object.entries(demo.done ?? {}).filter(([k]) => !k.startsWith(`new:${h.id}:`)));
+    commit(`${h.name} starts over`, [
+      { path: "company/demo", data: { ...demo, hires, done } },
+      ...(staff.some((p) => p.id === id) ? [{ path: `people/${id}`, data: null }] : []),
+      ...Object.entries(data.docs["weeks"] ?? {}).flatMap(([k, d]) => { const w = d as unknown as Week; return w.shifts?.some((s) => s.employeeId === id) ? [{ path: `weeks/${k}`, data: { ...w, shifts: w.shifts.filter((s) => s.employeeId !== id) } }] : []; }),
+    ]);
+  };
+  /** Sample hires who are on the team now, with what their phone shows. */
+  const joinedHires = (): NewHire[] => hiresIn(demo.hires, localToday()).flatMap((h) => {
+    const p = staff.find((x) => x.id === h.personId && x.active) as PersonFile | undefined;
+    if (!p || h.step !== "hired") return [];
+    const all = (Object.values(data.docs["weeks"] ?? {}) as unknown as Week[]).flatMap((w) => w.shifts ?? []);
+    const shifts = all.filter((s) => s.employeeId === p.id).sort((a, b) => a.start.localeCompare(b.start));
+    const day = shifts[0]?.start.slice(0, 10);
+    const mates = all.filter((s) => day && s.start.startsWith(day) && s.employeeId !== p.id && s.roleId === shifts[0]!.roleId).map((s) => staff.find((x) => x.id === s.employeeId)?.name).filter((x): x is string => !!x);
+    const role = p.roles[0]!;
+    const sick = banks(p, false, house.jurisdiction, setup?.place === "la", people.length, localToday()).find((b) => b.id === "sick");
+    return [{ hire: h, shifts, mates: [...new Set(mates)].slice(0, 3), rateCents: role.rateCents ?? 0, tipped: role.tipped ?? list.find((x) => x.id === role.roleId)?.tipped ?? false, weekly: (company?.payEvery ?? "week") === "week", sick: sick ? { hours: sick.hours, ...(sick.from ? { from: sick.from } : {}) } : null }];
+  });
   const saveDemo = (d: Partial<Demo>, label: string) => commit(label, [{ path: "company/demo", data: { ...demo, ...d } }]);
   /** The night Hours and tips opens on, when the inbox sends you there. */
   const [payNight, setPayNight] = useState<number | null>(null);
@@ -447,7 +496,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
           addOne={() => patch({ draft: BLANK_PERSON })} loadSample={loadSample} done={finishSetup} back={() => { patch({ stage: "details" }); scrollTo(0, 0); }}
         />
       ) : !open(tab) ? (
-        level === "employee" ? <StaffApp demo={demo} act={act} /> : <main className="wrap narrow"><h1>This isn't part of your access</h1><p className="note">Ask the owner if you need it.</p><a className="secondary" href="#home">Go home</a></main>
+        level === "employee" ? <StaffApp demo={demo} act={act} joined={joinedHires()} save={saveHire} /> : <main className="wrap narrow"><h1>This isn't part of your access</h1><p className="note">Ask the owner if you need it.</p><a className="secondary" href="#home">Go home</a></main>
       ) : tab === "access" ? (
         <Access rules={rules} team={people as PersonFile[]} seeAs={seeAs} save={(r, label) => commit(label, [{ path: "setup/access", data: { rules: r } }])} />
       ) : tab === "rules" ? (
@@ -478,13 +527,16 @@ export function App({ saved }: { saved: Partial<UiState> }) {
       ) : tab === "tonight" ? (
         <Tonight demo={demo} act={act} />
       ) : tab === "hiring" ? (
-        <Hiring demo={demo} act={act} />
+        <Hiring
+          demo={demo} act={act} today={localToday()} house={house} team={people} planOf={planOf} restaurant={setup.restaurant || "the restaurant"} save={saveHire} finish={finishHire} restart={restartHire} joined={joinedHires()}
+          seeShift={(h) => { const start = mondayOf(h.offer!.firstDay); patch({ weekStart: start, view: "shifts", day: Math.round((Date.parse(h.offer!.firstDay) - Date.parse(start)) / 86_400_000) }); go("schedule"); setTimeout(() => setSelection(h.shiftId ? { kind: "shift", id: h.shiftId } : null), 60); setTimeout(() => document.querySelector('.chip[aria-pressed="true"]')?.scrollIntoView({ block: "center" }), 200); }}
+        />
       ) : tab === "cases" ? (
         <Cases demo={demo} act={act} writeUp={() => openWriteup({})} />
       ) : tab === "owner" ? (
         <Owner demo={demo} act={act} />
       ) : tab === "staffapp" ? (
-        <StaffApp demo={demo} act={act} />
+        <StaffApp demo={demo} act={act} joined={joinedHires()} save={saveHire} />
       ) : tab === "import" ? (
         <>
           <section className="hero slim"><div className="wrap narrow"><h1>Import your team</h1><p>You'll check every name before it's added.</p></div></section>

@@ -198,3 +198,14 @@ From Cobi on a call unless marked as ours.
 - What needs real punches says "Not checked yet": side work, short tips, breaks, people sent home early.
 - Minimum wage goes by date: California is $17.40 from January 1, 2027. The New York proposal for March 2027 isn't law, so it isn't in.
 - Not built: the card fee setting, hours added up across related restaurants, and the manager check on the restaurant's own team. The last two need sign-ins and one person linked between restaurants.
+
+## One hire, from application to first shift (Dec 28, 2026)
+
+- Cobi wants to show the team "a proper hiring from A to Z". One made-up person, Carmen V., is followed through every step: applies on the iPad, picks a time to meet, trial shift, offer, paperwork, first shift. Each step has the manager's side and the new hire's side, with a clear way back. "Start this hire over" clears the person, their shifts and their answers.
+- Finishing the paperwork adds them to Team and Schedule in one step that one Undo takes back. Nobody is scheduled before the paperwork is done. If the first day has no open slot, they join as one extra.
+- Nothing personal is stored: only which button was tapped. No ID, Social Security number or signature. Nothing is sent to anyone.
+- Employee screens: language first, one thing per screen, big buttons with a picture and a word, and a read-aloud button (Cobi: many staff don't speak English, so it must explain itself).
+- English and Spanish to start; French, Creole and others later. All staff wording lives in `apps/web/src/words`, one file per language.
+- Our Spanish is our own wording and needs a Spanish speaker's check. Form I-9 stays in English; the app never says which documents to bring.
+- Waiting: offer letter and rejection wording (Jen), confidentiality agreement and trial-shift pay and paperwork (Carolyn).
+- Schedule: to-dos, budget, sales and events are rows beside "Fold all", closed by default. Shift times sit under the name.

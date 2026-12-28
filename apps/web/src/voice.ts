@@ -28,6 +28,12 @@ const browserEar = (): (new () => Recognition) | undefined => {
   return w["SpeechRecognition"] ?? w["webkitSpeechRecognition"];
 };
 
+/** One of the page's own abilities, or null where it doesn't have it. */
+function get<T>(name: string): Promise<T | null> {
+  const use = host()?.use;
+  return (use ? use(name).catch(() => null) : Promise.resolve(null)) as Promise<T | null>;
+}
+
 /** Quiet this long after the last word means the person has finished. */
 const PAUSE_MS = 1600;
 const NOTHING_SAID_MS = 9000;
@@ -89,8 +95,6 @@ export function useVoice(onHeard: (text: string) => void): Voice {
   useEffect(() => {
     let live = true;
     const offs: (() => void)[] = [];
-    const use = host()?.use;
-    const get = <T,>(name: string) => (use ? use(name).catch(() => null) : Promise.resolve(null)) as Promise<T | null>;
     void get<Dictation>("dictation").then((d) => {
       if (!live) return;
       dictation.current = d;
@@ -214,4 +218,38 @@ export function useVoice(onHeard: (text: string) => void): Voice {
   }, [hush]);
 
   return { canListen, listening, heard, speaking, quiet, note, listen, finish, say, hush, setQuiet };
+}
+
+/** Reads one screen aloud in the language of whoever is holding the phone or iPad. Nothing plays until they ask. */
+export function useReader(language: string) {
+  const tts = useRef<Tts | null>(null);
+  const [reading, setReading] = useState(false);
+  const stop = useCallback(() => {
+    void tts.current?.stop().catch(() => {});
+    if (!tts.current) window.speechSynthesis?.cancel();
+    setReading(false);
+  }, []);
+  useEffect(() => {
+    let live = true;
+    let off: (() => void) | undefined;
+    void get<Tts>("tts").then((t) => {
+      if (!live) return;
+      tts.current = t;
+      off = t?.onState(({ state }) => setReading(state !== "idle"));
+    });
+    return () => { live = false; off?.(); stop(); };
+  }, [stop]);
+  const read = (text: string) => {
+    if (reading) return stop();
+    if (tts.current) return void tts.current.speak(text.slice(0, 1900), { language }).catch(() => setReading(false));
+    const synth = window.speechSynthesis;
+    if (!synth) return;
+    synth.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = language === "es" ? "es-US" : language;
+    u.onstart = () => setReading(true);
+    u.onend = u.onerror = () => setReading(false);
+    synth.speak(u);
+  };
+  return { reading, read, stop };
 }

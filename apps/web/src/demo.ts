@@ -1,4 +1,5 @@
 import { addDays, allocateTipPool, at, dateOf, evaluateSchedule, toMinutes, type LocalDate, type Location, type Role, type StaffMember, type TipMethod, type TipShare } from "@rpm/core";
+import type { Hire } from "./hire.js";
 import { clock, dayDate, hrs } from "./model.js";
 
 /**
@@ -19,6 +20,8 @@ export interface Demo {
   /** Lunch and dinner each have their own pool. */
   meals?: boolean;
   points?: Record<string, number>;
+  /** Made-up people being hired, by id. */
+  hires?: Record<string, Hire>;
 }
 /** New York: a mandatory party charge is the staff's wages, not a tip. California stays as it was until counsel answers. */
 export const chargeIsWages = (house: Location) => house.jurisdiction.startsWith("US-NY");
