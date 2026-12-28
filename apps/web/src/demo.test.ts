@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byPosition, demoWeek, nightClosed, nightLeft,  type Demo } from "./demo.js";
+import { byPosition, demoWeek, nightClosed, forgotClockOut, nightLeft, type Demo } from "./demo.js";
 import { houseFor } from "./model.js";
 
 const week = "2026-12-21";
@@ -39,6 +39,16 @@ describe("closing a night", () => {
     expect(nightClosed(first, { done: lock }, night.date)).toBe(false);
     const done = { ...lock, ...Object.fromEntries(nightLeft(first, night.date).map((i) => [i.id, i.options[0]!.value])) };
     expect(nightClosed(demoWeek(week, nyc, { done }), { done }, night.date)).toBe(true);
+  });
+  it("treats a punch that ran until the clock reset as a missed clock-out, not twelve hours of work", () => {
+    expect(forgotClockOut("2026-12-22T15:00", "2026-12-23T04:00")).toBe(true);
+    expect(forgotClockOut("2026-12-22T10:00", "2026-12-23T01:00")).toBe(true);
+    expect(forgotClockOut("2026-12-22T15:00", "2026-12-23T02:00")).toBe(false);
+    const cam = (d: ReturnType<typeof demoWeek>) => d.people.find((p) => p.id === "demo-cam")!;
+    const d = demoWeek(week, house("la"), {});
+    expect(d.open.some((i) => i.personId === "demo-cam" && i.title === "Probably forgot to clock out")).toBe(true);
+    expect(cam(d).worked).toBe(cam(d).scheduled);
+    expect(cam(demoWeek(week, house("la"), { done: { [`${week}:cam`]: "2315" } })).worked).toBe(cam(d).scheduled + 15);
   });
   it("takes a typed clock-out, including after midnight, and pays for it", () => {
     const base = demoWeek(week, house("nyc"), {});

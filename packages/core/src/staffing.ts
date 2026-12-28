@@ -4,6 +4,7 @@ import { JURISDICTIONS } from "./jurisdictions.js";
 import { computeEmployeeWeek, type EmployeeWeekPay } from "./hours.js";
 import { evaluateSchedule, resolveRate } from "./compliance.js";
 import { expandTemplate, type LaborTemplate } from "./budget.js";
+import { longRuns, shortRests, watchPerson, type Watch } from "./watch.js";
 import { dateOf, toMinutes, weekdayOf, type LocalDate, type Weekday } from "./time.js";
 
 /** An employee plus what a manager needs to know to schedule them. */
@@ -36,6 +37,8 @@ export interface StaffingContext {
   roles: ReadonlyArray<Role>;
   staff: ReadonlyArray<StaffMember>;
   template: LaborTemplate;
+  /** Shifts in the weeks either side, so a Sunday close and a Monday open are seen together. */
+  nearby?: ReadonlyArray<AssignedShift>;
 }
 
 /** Budgeted slots that have no name yet. More names than the budget calls for yields none, never a negative. */
@@ -69,6 +72,8 @@ export type CandidateStatus =
   | "over_max" // past the hours they agreed to, still no overtime
   | "overtime"
   | "second_shift" // already works that day, no overlap
+  | "short_rest" // too little rest before or after
+  | "long_run" // would make seven or more days in a row
   | "day_off"
   | "booked"; // overlaps a shift they already have
 
@@ -83,7 +88,7 @@ export interface Candidate {
   addedPremiumCents: Cents;
 }
 
-const STATUS_ORDER: Record<CandidateStatus, number> = { ok: 0, over_max: 1, second_shift: 2, overtime: 3, day_off: 4, booked: 5 };
+const STATUS_ORDER: Record<CandidateStatus, number> = { ok: 0, over_max: 1, second_shift: 2, long_run: 3, short_rest: 4, overtime: 5, day_off: 6, booked: 7 };
 
 function weekFor(ctx: StaffingContext, employeeId: string, shifts: ReadonlyArray<Shift>): EmployeeWeekPay {
   return computeEmployeeWeek({
@@ -111,7 +116,9 @@ export function rankCandidates(
     .map((p): Candidate => {
       const mine = others.filter((s) => s.employeeId === p.id);
       const before = weekFor(ctx, p.id, mine);
-      const after = weekFor(ctx, p.id, [...mine, assign(slot, p.id, slot.id)]);
+      const added = assign(slot, p.id, slot.id);
+      const after = weekFor(ctx, p.id, [...mine, added]);
+      const around = [...mine, ...(ctx.nearby ?? []).filter((s) => s.employeeId === p.id), added];
       const overlaps = mine.some((s) => toMinutes(s.start) < end && start < toMinutes(s.end));
       const addedPremiumCents = after.premiumCents - before.premiumCents;
       const premiumMinutes = (w: EmployeeWeekPay) => w.overtimeMinutes + w.doubleTimeMinutes;
@@ -120,6 +127,8 @@ export function rankCandidates(
       if (overlaps) status = "booked";
       else if (!p.availableDays.includes(weekdayOf(date))) status = "day_off";
       else if (premiumMinutes(after) > premiumMinutes(before)) status = "overtime";
+      else if (shortRests(around).some((r) => r.before === added || r.after === added)) status = "short_rest";
+      else if (longRuns(around).some((r) => r.first <= date && date <= r.last)) status = "long_run";
       else if (mine.some((s) => dateOf(s.start) === date)) status = "second_shift";
       else if (after.workedMinutes > p.maxWeeklyHours * 60) status = "over_max";
 
@@ -142,7 +151,7 @@ export function rankCandidates(
 }
 
 /**
- * Fill open slots without creating overtime, second shifts, or days people can't work.
+ * Fill open slots without creating overtime, second shifts, short rest, seven days in a row, or days people can't work.
  * Always takes the slot with the fewest people who could work it next, so scarce roles
  * are not starved by easy ones. Slots nobody can cover are left open for the manager.
  */
@@ -201,4 +210,20 @@ export function bestOvertimeFix(ctx: StaffingContext, assigned: ReadonlyArray<As
     }
   }
   return best;
+}
+
+/** Someone free to take one of the shifts behind a warning, where that clears it, or at least leaves fewer hours over. */
+export function bestWatchFix(ctx: StaffingContext, assigned: ReadonlyArray<AssignedShift>, w: Watch): { shiftId: string; toEmployeeId: string } | null {
+  const person = ctx.staff.find((p) => p.id === w.employeeId);
+  if (!person) return null;
+  for (const id of w.shiftIds) {
+    const shift = assigned.find((s) => s.id === id)!;
+    const to = rankCandidates(ctx, shift, assigned).find((c) => c.status === "ok" && c.employeeId !== w.employeeId);
+    if (!to) continue;
+    const moved = assigned.map((s) => (s.id === id ? assign(s, to.employeeId, s.id) : s));
+    const left = watchPerson(ctx, person, moved).filter((x) => x.kind === w.kind);
+    const clears = w.kind === "over_max" || w.kind === "day_off" || w.kind === "wrong_role" || !left.some((x) => x.shiftIds.some((s) => w.shiftIds.includes(s)));
+    if (clears) return { shiftId: id, toEmployeeId: to.employeeId };
+  }
+  return null;
 }

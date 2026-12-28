@@ -9,7 +9,7 @@ import { ImportTeam } from "./Import.js";
 import { asLogo, type Logo } from "./logo.js";
 import { SCREENS, type Screen } from "./intents.js";
 import {
-  EMPTY_WEEK, HOUSE_ID, PLAN_NAMES, WORKBOOK, carryOver, dayDate, hrs, houseFor, localToday, mondayOf, nextMonday, planPath, roleName, usd, viewWeek, weekPath,
+  EMPTY_WEEK, HOUSE_ID, PLAN_NAMES, WORKBOOK, carryOver, dayDate, hrs, houseFor, localToday, mondayOf, nextMonday, planPath, roleName, usd, viewWeek, watchText, weekPath,
   type Company, type PlanId, type Setup, type Week,
 } from "./model.js";
 import { SAMPLE_TEAM } from "./sample.js";
@@ -141,7 +141,8 @@ export function App({ saved }: { saved: Partial<UiState> }) {
   const writeups = useMemo(() => (Object.values(data.docs["writeups"] ?? {}) as unknown as Writeup[]).sort((a, b) => b.date.localeCompare(a.date)), [data.docs]);
   const week = weekOf(ui.weekStart);
   const template = week.status === "set" && week.budget ? week.budget : plan(week.planId);
-  const view = useMemo(() => viewWeek(house, ui.weekStart, week, template, staff), [house, ui.weekStart, week, template, staff, positions]);
+  const nearby = useMemo(() => [-7, 7].flatMap((d) => weekOf(addDays(ui.weekStart, d)).shifts), [weekOf, ui.weekStart]);
+  const view = useMemo(() => viewWeek(house, ui.weekStart, week, template, staff, nearby), [house, ui.weekStart, week, template, staff, nearby, positions]);
 
   /** Every change goes through here, so every change can be undone. */
   const commit = (label: string, writes: { path: string; data: object | null }[]) => {
@@ -271,6 +272,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
       `Restaurant: ${setup.restaurant}. Setup ${stage ? "in progress: adding the team" : "finished"}.${company?.payEvery ? ` Staff are paid every ${company.payEvery}.`.replace("every twice", "twice") : ""} Current screen: ${tab}. The screens inbox, tonight, payday, hiring, cases, owner and staffapp run on made-up sample data; never present anything on them as real.`,
       `Team (${people.length}): ${people.map((p) => `${p.name} (${p.roles.map((r) => roleName(r.roleId)).join(", ")}${view.minutes.has(p.id) ? `, ${hrs(view.minutes.get(p.id)!.worked)}h this week` : ""})`).join("; ") || "nobody yet"}`,
       `Week being viewed starts ${view.ctx.weekStart}, status ${week.status}, ${view.noBudget ? "with no staffing budget yet" : hasSecond ? `using the ${PLAN_NAMES[week.planId]}` : "with one staffing budget"}. ${week.shifts.length} of ${view.slots} shifts filled. Budget ${usd(view.budgetCents)}, projected ${usd(view.projectedCents)}.`,
+      ...view.fixes.flatMap((f) => { if (f.kind !== "watch") return []; const t = watchText(f.who, f.watch, house); return [`Schedule warning: ${t.title} ${t.body}`]; }),
       `Sales${sampleSales.size ? " (sample figures, the register isn't connected yet; say so if you quote them)" : ""}: last weeks ${Object.entries(sales.weeks).sort().slice(-4).map(([w, c]) => `week of ${w} ${usd(c)}`).join(", ") || "none"}. Projected for the week being viewed: ${(() => { const p = project(sales, ui.weekStart); return p ? `${usd(p.cents)}, from ${p.base.from}` : "unknown"; })()}.`,
       `Openers and closers this week: ${week.shifts.filter((s) => s.part).map((s) => `${people.find((p) => p.id === s.employeeId)?.name ?? "someone who left"} ${s.part === "open" ? "opens" : "closes"} ${dayDate(s.start.slice(0, 10) as LocalDate)}`).join(", ") || "none marked"}.`,
       `Overtime: ${[...view.overtimeIds].map((id) => `${people.find((p) => p.id === id)?.name} ${hrs(view.minutes.get(id)!.overtime)}h`).join(", ") || "none"}.`,

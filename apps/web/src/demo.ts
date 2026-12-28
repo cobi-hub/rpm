@@ -47,12 +47,18 @@ export interface Punch {
   start: string;
   /** null = never clocked out. */
   end: string | null;
+  /** The clock closed this one itself when it reset for the day. */
+  reset?: string;
 }
 /** Who worked which days, as "day" or "day:from-to" where it wasn't the usual 4 pm to 11 pm. */
 const WORKED: Record<string, string> = {
   ana: "0:1600-2230 1:1630-2230 2:1600-2330 3:1630-2300 4", theo: "0 1 2 3 4 5:1600-2330", sam: "1 2:1600-2330 3:1600-2330 4:1600-2400 5:1600-2400 6:1600-2330", nora: "0 2 5 6",
   lee: "0 2 3 4:1600-2400 5:1100-1500 5:1700-2330", cam: "1 3 4:1600-2400 5 6", dev: "1 2 3 4 5", kai: "0 1 2 3 4", rui: "2 3 4 5 6", mia: "0:1630-2200 1:1630-2200 3:1630-2200 4:1630-2200 5:1630-2200",
 };
+/** When the time clock starts a new day and closes anything still open. */
+const CLOCK_RESETS = "04:00";
+/** A punch the clock closed at its reset, or one too long to be real, is most likely a forgotten clock-out. */
+export const forgotClockOut = (start: string, end: string) => end.slice(11) === CLOCK_RESETS || toMinutes(end) - toMinutes(start) > 14 * 60;
 const hhmm = (t: string) => `${t.slice(0, 2)}:${t.slice(2)}`;
 export function punches(week: LocalDate): Punch[] {
   return Object.entries(WORKED).flatMap(([who, days]) => days.split(" ").map((d, i) => {
@@ -64,7 +70,8 @@ export function punches(week: LocalDate): Punch[] {
     const p = { id: `${who}${i}`, personId: `demo-${who}`, roleId: demoPerson(`demo-${who}`).roles[0]!.roleId, date, from, to, start: from, end: to as string | null };
     if (p.id === "theo2") p.end = null;
     if (p.id === "kai3") p.start = at(date, "15:22");
-    return p;
+    if (p.id === "cam0") p.end = at(addDays(date, 1), CLOCK_RESETS);
+    return p.end && forgotClockOut(p.start, p.end) ? { ...p, end: null, reset: p.end } : p;
   }));
 }
 
@@ -140,7 +147,8 @@ export function demoWeek(week: LocalDate, house: Location, demo: Demo): DemoWeek
   const thu = addDays(week, 3);
   const list = punches(week).map((p) => {
     // Until someone settles it, a missing clock-out counts to the scheduled end.
-    if (p.id === "theo2" && chosen("theo")) return { ...p, end: clockOut(p.date, hhmm(chosen("theo")!)) };
+    const left = p.id === "theo2" ? chosen("theo") : p.id === "cam0" ? chosen("cam") : undefined;
+    if (left) return { ...p, end: clockOut(p.date, hhmm(left)) };
     if (p.id === "kai3" && chosen("kai") === "scheduled") return { ...p, start: p.from };
     return p;
   });
@@ -150,6 +158,7 @@ export function demoWeek(week: LocalDate, house: Location, demo: Demo): DemoWeek
   const planned = run(list.map((p) => ({ id: p.id, locationId: house.id, roleId: p.roleId, employeeId: p.personId, start: p.from, end: p.to })));
 
   const issues: Issue[] = [
+    { id: key("cam"), date: addDays(week, 1), personId: "demo-cam", title: "Probably forgot to clock out", ask: "When did Cam leave?", timeAfter: at(addDays(week, 1), "16:00"), seen: "The clock shows 4:00 pm to 4:00 am, when it resets for the day. Cam was scheduled to 11:00 pm and closed the last check at 11:08 pm. Only the scheduled hours count until this is fixed.", options: [{ value: "2315", label: "Clock out at 11:15 pm" }] },
     { id: key("theo"), date: wed, personId: "demo-theo", title: "No clock-out", ask: "When did Theo leave?", timeAfter: at(wed, "16:00"), seen: "The last check closed at 11:40 pm and the back door camera shows Theo leaving at 11:45 pm.", options: [{ value: "2345", label: "Clock out at 11:45 pm" }] },
     { id: key("ana"), date: wed, personId: "demo-ana", title: "Worked with no tips", ask: "Was Ana working the floor on Wednesday?", ...(demo.direct
       ? { seen: "Ana worked 7.5 hours as Captain, but Ana's checks were rung under Theo K.", options: [{ value: "add", label: "Yes, move the tips to Ana" }] }

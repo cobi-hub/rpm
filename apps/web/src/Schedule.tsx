@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { addDays, assign, dateOf, rankCandidates, weekdayOf, workedMinutes, type AssignedShift, type Candidate, type Daypart, type LocalDate, type ShiftPart } from "@rpm/core";
 import { newId } from "./App.js";
 import {
-  DAY, PART_NAMES, PLAN_NAMES, ROLES, clock, dayDate, hrs, partTimes, roleName, scheduleText, shiftTimes, shortDate, span, usd,
+  DAY, PART_NAMES, PLAN_NAMES, ROLES, clock, dayDate, hrs, partTimes, roleName, scheduleText, shiftTimes, shortDate, span, usd, watchText,
   type Fix, type PlanId, type Week, type WeekView,
 } from "./model.js";
 import { Icon, Panel, Segmented, useMedia } from "./ui.js";
@@ -134,12 +134,15 @@ function Name({ view, shift, selected, onClick }: { view: WeekView; shift: Assig
   const who = view.ctx.staff.find((x) => x.id === shift.employeeId);
   const dp = view.ctx.template.dayparts.find((d) => d.id === shift.daypartId);
   const usual = dp?.start && shift.start.endsWith(dp.start) && workedMinutes(shift) === dp.hours * 60;
-  const tone = !who?.active ? "bad" : view.overtimeIds.has(shift.employeeId) ? "warn" : "";
+  const notes = view.notes.get(shift.id) ?? [];
+  const overtime = view.overtimeIds.has(shift.employeeId);
+  const tone = !who?.active ? "bad" : overtime || notes.length ? "warn" : "";
   return (
     <button className={`chip ${tone}`} aria-pressed={selected} onClick={onClick}>
       {who?.name ?? "Unknown"}
       {(shift.part || !usual) && <small>{shift.part && <>{PART_NAMES[shift.part]}<br /></>}{span(shift)}</small>}
-      {tone === "warn" && <small>Overtime</small>}
+      {tone === "warn" && overtime && <small>Overtime</small>}
+      {notes.map((n) => <small key={n}>{n}</small>)}
       {tone === "bad" && <small>Left the team</small>}
     </button>
   );
@@ -268,15 +271,15 @@ function ByPerson({ view, selection, select, openCard }: Props) {
                   return (
                     <td key={d}>
                       {mine.map((x) => (
-                        <button key={x.id} className="chip" aria-pressed={selection?.kind === "shift" && selection.id === x.id} onClick={() => select({ kind: "shift", id: x.id })}>
-                          {span(x)}{x.part && <small>{PART_NAMES[x.part]}</small>}{s.roles.length > 1 && <small>{roleName(x.roleId)}</small>}
+                        <button key={x.id} className={`chip ${view.notes.has(x.id) ? "warn" : ""}`} aria-pressed={selection?.kind === "shift" && selection.id === x.id} onClick={() => select({ kind: "shift", id: x.id })}>
+                          {span(x)}{x.part && <small>{PART_NAMES[x.part]}</small>}{s.roles.length > 1 && <small>{roleName(x.roleId)}</small>}{view.notes.get(x.id)?.map((n) => <small key={n}>{n}</small>)}
                         </button>
                       ))}
                       {!mine.length && <span className="off">{s.availableDays.includes(weekdayOf(date)) ? "–" : "Off"}</span>}
                     </td>
                   );
                 })}
-                <td className={`num ${m?.overtime ? "warn" : ""}`}><b>{hrs(m?.worked ?? 0)}</b><small>of {s.maxWeeklyHours}</small></td>
+                <td className={`num ${m?.overtime || (m?.worked ?? 0) > s.maxWeeklyHours * 60 ? "warn" : ""}`}><b>{hrs(m?.worked ?? 0)}</b><small>of {s.maxWeeklyHours}</small></td>
                 <td className="num">{usd(m?.cents ?? 0)}</td>
               </tr>
             );
@@ -291,6 +294,8 @@ const WHY: Record<Candidate["status"], string> = {
   ok: "Free",
   over_max: "Past the hours they asked for",
   second_shift: "Already works that day",
+  short_rest: "Too little rest between shifts",
+  long_run: "Seven or more days in a row",
   overtime: "Overtime",
   day_off: "Not available that day",
   booked: "Already on at that time",
@@ -402,10 +407,12 @@ function Picker({ view, selection, select, saveWeek, openCard }: Props & { selec
 function SetPanel({ view, select, setWeek }: Props) {
   const ot = [...view.minutes.values()].reduce((n, m) => n + m.overtime, 0);
   const gap = view.budgetCents - view.projectedCents;
+  const watch = view.fixes.flatMap((f) => (f.kind === "watch" ? [f] : []));
   const checks = [
     { ok: !view.open.length && !view.noBudget, text: view.noBudget ? "No budget to check against yet" : view.open.length ? `${view.open.length} slots still need a name` : "Every slot has a name" },
     ...(view.noBudget ? [] : [{ ok: gap >= 0, text: gap >= 0 ? `${usd(gap)} inside budget` : `${usd(-gap)} over budget` }]),
     { ok: !ot, text: ot ? `${hrs(ot)} hours of overtime` : "No overtime" },
+    ...(watch.length ? watch.map((f) => ({ ok: false, text: watchText(f.who, f.watch, view.ctx.location).title.replace(/\.$/, "") })) : [{ ok: true, text: view.accepted ? `${view.accepted} ${view.accepted === 1 ? "warning" : "warnings"} marked as fine` : "Rest, days off, positions and agreed hours all look right" }]),
     { ok: !view.blocked, text: view.blocked ? "Someone is booked twice at the same time" : "Nobody is booked twice" },
   ];
   return (
@@ -422,6 +429,9 @@ function Thinking({ view, previous, duplicate, saveWeek, fill, select, loadSampl
   const shifts = week.shifts;
   const open = (id: string) => select({ kind: "shift", id });
 
+  /** Changes no shift, so a set schedule stays set. */
+  const okay = (okayed: string[], label: string) => saveWeek(label, { okayed, status: week.status, ...(week.budget ? { budget: week.budget } : {}) });
+
   const card = (f: Fix) => {
     switch (f.kind) {
       case "overlap":
@@ -435,6 +445,16 @@ function Thinking({ view, previous, duplicate, saveWeek, fill, select, loadSampl
             {...(f.move ? { action: `Move it, save ${usd(f.move.savesCents)}`, onClick: () => saveWeek(`${f.move!.to} takes ${f.who}'s ${dayDate(f.move!.date)} shift`, { shifts: shifts.map((s) => (s.id === f.move!.shiftId ? assign(s, f.move!.toId, s.id) : s)) }) } : { action: "See the hours", onClick: () => setBy("person") })}
           />
         );
+      case "watch": {
+        const t = watchText(f.who, f.watch, ctx.location);
+        const m = f.move;
+        return (
+          <Card key={f.key} tone="warn" tag={t.tag} title={t.title} body={`${t.body} ${m ? `${m.to} is free ${dayDate(m.date)}.` : "Nobody else is free without a problem."}`.trim()}
+            {...(m ? { action: `Give ${dayDate(m.date)} to ${m.to}`, onClick: () => saveWeek(`${m.to} takes ${f.who}'s ${dayDate(m.date)} shift`, { shifts: shifts.map((s) => (s.id === m.shiftId ? assign(s, m.toId, s.id) : s)) }) } : { action: "Change the shift", onClick: () => open(f.watch.shiftIds[0]!) })}
+            extra={<div className="either">{m && <button className="link" onClick={() => open(f.watch.shiftIds[0]!)}>Change the shift</button>}<button className="link" aria-label={`It's fine: ${t.title}`} onClick={() => okay([...(week.okayed ?? []), f.key], `Kept as is: ${t.title}`)}>It's fine</button></div>}
+          />
+        );
+      }
       case "split":
         return <Card key={f.key} tone="warn" tag="Split shift" title={`${f.who} is owed ${usd(f.costCents)} extra for a split shift on ${dayDate(f.date)}.`} />;
       case "spread":
@@ -467,7 +487,8 @@ function Thinking({ view, previous, duplicate, saveWeek, fill, select, loadSampl
       ) : (
         <>
           {fixes.map(card)}
-          {!fixes.length && <Card tone="good" tag="Ready" title="Every slot has a name, inside budget, with no overtime." {...(week.status === "draft" ? { action: "Set schedule", onClick: () => select({ kind: "set" }) } : {})} />}
+          {!fixes.length && <Card tone="good" tag="Ready" title="Every slot has a name, inside budget, with nothing to fix." {...(week.status === "draft" ? { action: "Set schedule", onClick: () => select({ kind: "set" }) } : {})} />}
+          {view.accepted > 0 && <button className="link" onClick={() => okay([], "Warnings showing again")}>Show {view.accepted} {view.accepted === 1 ? "warning" : "warnings"} you said {view.accepted === 1 ? "is" : "are"} fine</button>}
         </>
       )}
     </section>

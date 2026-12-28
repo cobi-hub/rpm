@@ -119,3 +119,11 @@ Cobi asked for the original wireframes to be pulled in. These were missing or cu
 - Tips: private parties and lunch can each have their own pool. Both are off until switched on.
 - Hiring shows made-up nearby pay, and has the application on the iPad. Nothing typed, photographed or scanned there is kept. Candidates are still never ranked. The nine notices follow the New York wireframe, and Jen has to confirm them for each state.
 - Still not built: general manager sign-off on a write-up, real explainer videos, chasing a past employer for a reference.
+
+## Schedule warnings and clock-outs (Dec 28, 2026)
+
+- Cobi: fix the bad weeks the scheduler let through. It now warns about short rest, seven days in a row, a day the person can't work, a position they don't hold, and more hours than they agreed to (`watch.ts` in core). Rest and days in a row are checked across the week before and after.
+- Cobi: closing at 2 am and being back the next day can really happen. Warnings never block. "It's fine" keeps the shift and quiets the warning until the facts behind it change.
+- "Fill with no overtime" and the suggested person never create one of these.
+- Short rest is under 10 hours, my suggestion. Cobi hasn't picked a number. Whether New York requires a day off each week is open for Carolyn.
+- Cobi: a punch that runs until the clock resets is someone who forgot to clock out. It is treated as a missed clock-out, and only the scheduled hours count until it is fixed. The sample clock resets at 4 am, and anything over 14 hours is treated the same way.

@@ -1,8 +1,8 @@
 import {
-  LOCAL_MINIMUM_WAGES, addDays, albaLAFohCurrent, albaLAFohNew, at, bestOvertimeFix, evaluateSchedule, openSlots, rankCandidates, templateCost, weekdayOf,
-  type AssignedShift, type Flag, type JurisdictionCode, type LaborTemplate, type LocalDate, type Location, type OpenSlot, type ShiftPart, type StaffingContext, type StaffMember,
+  LOCAL_MINIMUM_WAGES, addDays, albaLAFohCurrent, albaLAFohNew, at, bestOvertimeFix, bestWatchFix, evaluateSchedule, openSlots, rankCandidates, templateCost, watchWeek, weekdayOf,
+  type AssignedShift, type Flag, type JurisdictionCode, type LaborTemplate, type LocalDate, type Location, type OpenSlot, type ShiftPart, type StaffingContext, type StaffMember, type Watch,
 } from "@rpm/core";
-import { ALL_ROLES, ROLES, isBlank } from "./positions.js";
+import { ALL_ROLES, ROLES, isBlank, roleName } from "./positions.js";
 
 /** One restaurant for now. Paths already carry its id, so a second one is a new id, not a new layout. */
 export const HOUSE_ID = "main";
@@ -60,6 +60,8 @@ export interface Week {
   shifts: AssignedShift[];
   /** The budget as it stood when the week was set, so later budget edits don't rewrite history. */
   budget?: LaborTemplate;
+  /** Warnings the manager looked at and is fine with, by `watchKey`. */
+  okayed?: string[];
 }
 export const EMPTY_WEEK: Week = { planId: "current", status: "draft", shifts: [] };
 export const weekPath = (weekStart: LocalDate) => `weeks/${HOUSE_ID}_${weekStart}`;
@@ -113,6 +115,7 @@ export type Fix =
   | { kind: "overlap"; key: string; who: string; date: LocalDate; shiftId: string }
   | { kind: "left"; key: string; who: string; shiftIds: string[] }
   | { kind: "overtime"; key: string; who: string; minutes: number; costCents: number; move: { shiftId: string; to: string; toId: string; date: LocalDate; savesCents: number } | null }
+  | { kind: "watch"; key: string; who: string; watch: Watch; move: { shiftId: string; to: string; toId: string; date: LocalDate } | null }
   | { kind: "split"; key: string; who: string; date: LocalDate; costCents: number }
   | { kind: "spread"; key: string; who: string; date: LocalDate; costCents: number }
   | { kind: "extra"; key: string; roleId: string; daypartId: string; date: LocalDate; have: number; need: number }
@@ -134,13 +137,39 @@ export interface WeekView {
   projectedCents: number;
   minutes: Map<string, { worked: number; overtime: number; cents: number }>;
   overtimeIds: Set<string>;
+  /** What to look at on a single shift, by shift id. */
+  notes: Map<string, string[]>;
+  /** Warnings the manager said are fine. */
+  accepted: number;
   blocked: boolean;
   flags: Flag[];
   fixes: Fix[];
 }
 
-export function viewWeek(house: Location, weekStart: LocalDate, week: Week, template: LaborTemplate, staff: readonly StaffMember[]): WeekView {
-  const ctx: StaffingContext = { location: house, weekStart, roles: ALL_ROLES, staff, template };
+/** Days in a row and weekly hours belong to the person, not to one shift. */
+const SHIFT_NOTE: Partial<Record<Watch["kind"], string>> = { short_rest: "Short rest", day_off: "Can't work this day", wrong_role: "Not their position" };
+
+/** Names the facts behind a warning, so saying it's fine stops counting once they change. */
+export function watchKey(w: Watch): string {
+  const facts = w.kind === "short_rest" ? [w.from, w.to] : w.kind === "long_run" ? [w.first, w.last] : w.kind === "over_max" ? [w.workedMinutes, w.maxMinutes] : w.kind === "wrong_role" ? [w.roleId, ...w.shiftIds] : w.shiftIds;
+  return [w.kind, w.employeeId, ...facts].join("|");
+}
+
+/** "Monday", "Monday and Tuesday" */
+const andList = (list: readonly string[]) => (list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0] ?? "");
+/** A warning in plain words: what it is, then what is behind it. */
+export function watchText(who: string, w: Watch, house: Location): { tag: string; title: string; body: string } {
+  switch (w.kind) {
+    case "short_rest": return { tag: "Short rest", title: `${who} gets ${hrs(w.restMinutes)} hours between shifts.`, body: `Off at ${clock(w.from)} on ${dayDate(w.from.slice(0, 10))}, back at ${clock(w.to)}${w.from.slice(0, 10) === w.to.slice(0, 10) ? " the same day" : ` on ${dayDate(w.to.slice(0, 10))}`}.` };
+    case "long_run": return { tag: "No day off", title: `${who} works ${w.days} days in a row.`, body: `${dayDate(w.first)} to ${dayDate(w.last)}.${house.jurisdiction.startsWith("US-NY") ? " New York may require a full day off each week. Ask your lawyer." : ""}` };
+    case "day_off": return { tag: "Not available", title: `${who} is on ${andList(w.dates.map(dayDate))}, but can't work then.`, body: "" };
+    case "wrong_role": return { tag: "Not their position", title: `${who} is on as ${roleName(w.roleId).toLowerCase()}, not their position.`, body: "It isn't on their file. If they're trained for it, add it there." };
+    case "over_max": return { tag: "Past their hours", title: `${who} has ${hrs(w.workedMinutes)} hours and agreed to ${hrs(w.maxMinutes)}.`, body: "" };
+  }
+}
+
+export function viewWeek(house: Location, weekStart: LocalDate, week: Week, template: LaborTemplate, staff: readonly StaffMember[], nearby: readonly AssignedShift[] = []): WeekView {
+  const ctx: StaffingContext = { location: house, weekStart, roles: ALL_ROLES, staff, template, nearby };
   const { shifts } = week;
   const open = openSlots(template, weekStart, shifts);
   const cost = templateCost(template);
@@ -168,6 +197,18 @@ export function viewWeek(house: Location, weekStart: LocalDate, week: Week, temp
     if (f.kind === "SPREAD_OF_HOURS") fixes.push({ kind: "spread", key: `sh${f.employeeId}${f.date}`, who: name(f.employeeId), date: f.date, costCents: f.premiumCents });
     if (f.kind === "SPLIT_SHIFT" && f.premiumCents > 0) fixes.push({ kind: "split", key: `sp${f.employeeId}${f.date}`, who: name(f.employeeId), date: f.date, costCents: f.premiumCents });
   }
+  const okayed = new Set(week.okayed);
+  const found = watchWeek(ctx, shifts);
+  const watches = found.filter((w) => !okayed.has(watchKey(w)));
+  const notes = new Map<string, string[]>();
+  for (const w of watches) {
+    const m = bestWatchFix(ctx, shifts, w);
+    fixes.push({ kind: "watch", key: watchKey(w), who: name(w.employeeId), watch: w, move: m && { shiftId: m.shiftId, to: name(m.toEmployeeId), toId: m.toEmployeeId, date: dateOfShift(m.shiftId) } });
+    const note = SHIFT_NOTE[w.kind];
+    // Short rest is about the shift that starts too soon. Both are named on the card.
+    if (!note) continue;
+    for (const id of w.kind === "short_rest" ? w.shiftIds.slice(0, 1) : w.shiftIds) notes.set(id, [...(notes.get(id) ?? []), note]);
+  }
   const noBudget = isBlank(template);
   for (const line of noBudget ? [] : template.lines) {
     for (const dp of template.dayparts) {
@@ -188,7 +229,7 @@ export function viewWeek(house: Location, weekStart: LocalDate, week: Week, temp
   }
 
   return {
-    ctx, week, open, fixes, noBudget,
+    ctx, week, open, fixes, noBudget, notes, accepted: found.length - watches.length,
     slots: open.length + shifts.length,
     budgetCents: cost.hourlyCents,
     budgetByDay: cost.byDay,
