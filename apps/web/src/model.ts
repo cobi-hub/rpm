@@ -1,9 +1,10 @@
 import {
   LOCAL_MINIMUM_WAGES, addDays, albaLAFohCurrent, albaLAFohNew, at, bestOvertimeFix, bestWatchFix, evaluateSchedule, openSlots, rankCandidates, templateCost, watchWeek, weekdayOf,
-  type AssignedShift, type Flag, type JurisdictionCode, type LaborTemplate, type LocalDate, type Location, type OpenSlot, type ShiftPart, type StaffingContext, type StaffMember, type Watch,
+  type AssignedShift, type Daypart, type Flag, type JurisdictionCode, type LaborTemplate, type LocalDate, type Location, type OpenSlot, type ShiftPart, type StaffingContext, type StaffMember, type Watch,
 } from "@rpm/core";
 import { ALL_ROLES, isBlank, roleName } from "./positions.js";
 import { HOUSE_RULES } from "./houserules.js";
+import { eventKey, eventsIn, roomDay, staffOn, type PrivateEvent, type Room } from "./events.js";
 import { EVERYONE, inFocus, rolesOn, type Focus, type Side } from "./sides.js";
 
 /** One restaurant for now. Paths already carry its id, so a second one is a new id, not a new layout. */
@@ -112,12 +113,19 @@ export function partTimes(part: ShiftPart | undefined, usual: { start: string; e
   return { start: move(usual.start), end: move(usual.end) };
 }
 
+/** When a shift pattern is over. */
+export function endOf(d: Daypart): string {
+  const t = (+(d.start ?? "16:00").slice(0, 2) * 60 + +(d.start ?? "16:00").slice(3) + Math.round(d.hours * 60)) % 1440;
+  return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+}
+
 /** A shift that ends at or before it starts runs into the next morning. */
 export function shiftTimes(date: LocalDate, start: string, end: string) {
   return { start: at(date, start), end: at(end <= start ? addDays(date, 1) : date, end) };
 }
 
 export type Fix =
+  | { kind: "event"; key: string; event: PrivateEvent }
   | { kind: "overlap"; key: string; who: string; date: LocalDate; shiftId: string }
   | { kind: "left"; key: string; who: string; shiftIds: string[] }
   | { kind: "overtime"; key: string; who: string; minutes: number; costCents: number; move: { shiftId: string; to: string; toId: string; date: LocalDate; savesCents: number } | null }
@@ -132,6 +140,11 @@ export interface WeekView {
   ctx: StaffingContext;
   week: Week;
   open: OpenSlot[];
+  events: PrivateEvent[];
+  /** Dining rooms with their own line. */
+  rooms: Room[];
+  /** Everything someone can be put on: the events, and each room on its other days. */
+  places: PrivateEvent[];
   slots: number;
   budgetCents: number;
   /** Nobody has said yet how many people a day needs. */
@@ -164,17 +177,17 @@ export function watchKey(w: Watch): string {
 /** "Monday", "Monday and Tuesday" */
 const andList = (list: readonly string[]) => (list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0] ?? "");
 /** A warning in plain words: what it is, then what is behind it. */
-export function watchText(who: string, w: Watch, house: Location): { tag: string; title: string; body: string } {
+export function watchText(who: string, w: Watch, house: Location): { tag: string; title: string; body: string; /** For a list that is skimmed. */ short: string } {
   switch (w.kind) {
-    case "short_rest": return { tag: "Short rest", title: `${who} gets ${hrs(w.restMinutes)} hours between shifts.`, body: `Off at ${clock(w.from)} on ${dayDate(w.from.slice(0, 10))}, back at ${clock(w.to)}${w.from.slice(0, 10) === w.to.slice(0, 10) ? " the same day" : ` on ${dayDate(w.to.slice(0, 10))}`}.` };
-    case "long_run": return { tag: "No day off", title: `${who} works ${w.days} days in a row.`, body: `${dayDate(w.first)} to ${dayDate(w.last)}.${house.jurisdiction.startsWith("US-NY") ? " New York may require a full day off each week. Ask your lawyer." : ""}` };
-    case "day_off": return { tag: "Not available", title: `${who} is on ${andList(w.dates.map(dayDate))}, but can't work then.`, body: "" };
-    case "wrong_role": return { tag: "Not their position", title: `${who} is on as ${roleName(w.roleId).toLowerCase()}, not their position.`, body: "It isn't on their file. If they're trained for it, add it there." };
-    case "over_max": return { tag: "Past their hours", title: `${who} has ${hrs(w.workedMinutes)} hours and agreed to ${hrs(w.maxMinutes)}.`, body: "" };
+    case "short_rest": return { tag: "Short rest", title: `${who} gets ${hrs(w.restMinutes)} hours between shifts.`, short: `${who}: ${hrs(w.restMinutes)} hours, back ${dayDate(w.to.slice(0, 10))}`, body: `Off at ${clock(w.from)} on ${dayDate(w.from.slice(0, 10))}, back at ${clock(w.to)}${w.from.slice(0, 10) === w.to.slice(0, 10) ? " the same day" : ` on ${dayDate(w.to.slice(0, 10))}`}.` };
+    case "long_run": return { tag: "No day off", title: `${who} works ${w.days} days in a row.`, short: `${who}: ${w.days} days in a row`, body: `${dayDate(w.first)} to ${dayDate(w.last)}.${house.jurisdiction.startsWith("US-NY") ? " New York may require a full day off each week. Ask your lawyer." : ""}` };
+    case "day_off": return { tag: "Not available", title: `${who} is on ${andList(w.dates.map(dayDate))}, but can't work then.`, short: `${who}: ${andList(w.dates.map(dayDate))}`, body: "" };
+    case "wrong_role": return { tag: "Not their position", title: `${who} is on as ${roleName(w.roleId).toLowerCase()}, not their position.`, short: `${who}: on as ${roleName(w.roleId).toLowerCase()}`, body: "It isn't on their file. If they're trained for it, add it there." };
+    case "over_max": return { tag: "Past their hours", title: `${who} has ${hrs(w.workedMinutes)} hours and agreed to ${hrs(w.maxMinutes)}.`, short: `${who}: ${hrs(w.workedMinutes)} hours, agreed to ${hrs(w.maxMinutes)}`, body: "" };
   }
 }
 
-export function viewWeek(house: Location, weekStart: LocalDate, week: Week, template: LaborTemplate, staff: readonly StaffMember[], nearby: readonly AssignedShift[] = [], restHours = HOUSE_RULES.restHours): WeekView {
+export function viewWeek(house: Location, weekStart: LocalDate, week: Week, template: LaborTemplate, staff: readonly StaffMember[], nearby: readonly AssignedShift[] = [], restHours = HOUSE_RULES.restHours, allRooms: readonly Room[] = []): WeekView {
   const ctx: StaffingContext = { location: house, weekStart, roles: ALL_ROLES, staff, template, nearby, minRestMinutes: restHours * 60 };
   const { shifts } = week;
   const open = openSlots(template, weekStart, shifts);
@@ -219,10 +232,19 @@ export function viewWeek(house: Location, weekStart: LocalDate, week: Week, temp
   for (const line of noBudget ? [] : template.lines) {
     for (const dp of template.dayparts) {
       const need = dp.hours > 0 ? line.headcount[dp.id] ?? 0 : 0;
-      const have = shifts.filter((s) => s.daypartId === dp.id && s.roleId === line.roleId).length;
+      const have = shifts.filter((s) => s.daypartId === dp.id && s.roleId === line.roleId && !s.event).length;
       if (have > need) fixes.push({ kind: "extra", key: `ex${dp.id}${line.roleId}`, roleId: line.roleId, daypartId: dp.id, date: addDays(weekStart, dp.day), have, need });
     }
   }
+  // Only where there is a day to put someone on.
+  const events = eventsIn(weekStart, allRooms).filter((e) => template.dayparts.some((d) => d.day === e.day));
+  const rooms = allRooms.filter((r) => r.staff);
+  const places = [...events, ...rooms.flatMap((r) => [0, 1, 2, 3, 4, 5, 6].flatMap((day) => {
+    const dp = template.dayparts.filter((d) => d.day === day && d.hours > 0).at(-1);
+    return dp && !events.some((e) => e.day === day && e.room === r.name) ? [roomDay(r, weekStart, day, { start: dp.start ?? "16:00", end: endOf(dp) })] : [];
+  }))];
+  const unstaffed = events.filter((e) => !staffOn(e, shifts).length);
+  for (const e of unstaffed) if (!okayed.has(eventKey(e))) fixes.push({ kind: "event", key: eventKey(e), event: e });
   const over = all.scheduledCents - cost.hourlyCents;
   if (over > 0 && !noBudget) fixes.push({ kind: "over", key: "over", byCents: over });
   if (open.length) {
@@ -235,7 +257,7 @@ export function viewWeek(house: Location, weekStart: LocalDate, week: Week, temp
   }
 
   return {
-    ctx, week, open, fixes, noBudget, notes, accepted: found.length - watches.length,
+    ctx, week, open, fixes, noBudget, notes, events, rooms, places, accepted: found.length - watches.length + unstaffed.filter((e) => okayed.has(eventKey(e))).length,
     slots: open.length + shifts.length,
     budgetCents: cost.hourlyCents,
     budgetByDay: cost.byDay,
@@ -258,6 +280,7 @@ export function fixRoles(f: Fix, v: WeekView): string[] {
     case "extra": return [f.roleId];
     case "open": return f.byRole.map((r) => r.roleId);
     case "over": return [];
+    case "event": return rolesOn("FOH").map((r) => r.id);
     default: return v.week.shifts.filter((s) => v.ctx.staff.find((p) => p.id === s.employeeId)?.name === f.who).map((s) => s.roleId);
   }
 }
@@ -266,7 +289,7 @@ export function fixRoles(f: Fix, v: WeekView): string[] {
 export function carryOver(from: Week, staff: readonly StaffMember[], newId: () => string): AssignedShift[] {
   return from.shifts
     .filter((s) => staff.some((p) => p.id === s.employeeId && p.active))
-    .map((s) => ({ ...s, id: newId(), start: addDays(s.start.slice(0, 10), 7) + s.start.slice(10), end: addDays(s.end.slice(0, 10), 7) + s.end.slice(10) }));
+    .map(({ event: _lastWeeks, ...s }) => ({ ...s, id: newId(), start: addDays(s.start.slice(0, 10), 7) + s.start.slice(10), end: addDays(s.end.slice(0, 10), 7) + s.end.slice(10) }));
 }
 
 /** For pasting into a text. Staff see "until cut" where the restaurant wants that. */
@@ -279,7 +302,7 @@ export function scheduleText(v: WeekView, untilCut: boolean, shown: Focus = EVER
     if (!day.length) continue;
     lines.push("", dayDate(date));
     for (const r of rolesOn(shown.side).filter((x) => inFocus(x.id, shown))) {
-      const who = day.filter((s) => s.roleId === r.id).map((s) => `${v.ctx.staff.find((p) => p.id === s.employeeId)?.name ?? "?"} ${staffTime(s, untilCut)}${s.part && !(untilCut && s.part === "close") ? ` (${PART_NAMES[s.part].toLowerCase()})` : ""}`);
+      const who = day.filter((s) => s.roleId === r.id).map((s) => `${v.ctx.staff.find((p) => p.id === s.employeeId)?.name ?? "?"} ${staffTime(s, untilCut)}${s.part && !(untilCut && s.part === "close") ? ` (${PART_NAMES[s.part].toLowerCase()})` : ""}${s.event ? ` (${v.places.find((e) => e.id === s.event)?.name ?? "private event"})` : ""}`);
       if (who.length) lines.push(`${r.name}: ${who.join(", ")}`);
     }
   }

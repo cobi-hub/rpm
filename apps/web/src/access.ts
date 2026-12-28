@@ -24,7 +24,7 @@ export const PERMISSIONS: readonly Box<Permission>[] = [
   { id: "houseRules", group: "Schedule and budget", label: "Set the house rules", note: "Shift swaps, deadlines and rest between shifts.", on: ["owner", "gm"] },
   { id: "overLimit", group: "Schedule and budget", label: "Go past the budget and overtime limits", note: "Everyone else has to ask first.", needs: "schedule", on: ["owner"] },
   { id: "budget", group: "Schedule and budget", label: "Change the budget", needs: "seePay", on: ["owner", "gm"] },
-  { id: "sales", group: "Schedule and budget", label: "See sales, reservations and events", note: "Shown under the days on the schedule.", needs: "schedule", on: ["owner", "gm", "manager"] },
+  { id: "sales", group: "Schedule and budget", label: "See sales and reservations", note: "Shown under the days on the schedule.", needs: "schedule", on: ["owner", "gm", "manager"] },
   { id: "people", group: "Team", label: "Add people and edit their details", on: ["owner", "hr", "gm"] },
   { id: "writeups", group: "Team", label: "Write people up", on: ["owner", "hr", "gm", "manager"] },
   { id: "hiring", group: "Team", label: "Hiring and new hire paperwork", on: ["owner", "hr", "gm"] },

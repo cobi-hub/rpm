@@ -20,11 +20,6 @@ export function byDay(cents: number): number[] {
   return out;
 }
 
-/** SAMPLE private events, by day of the week, until the events system is connected. */
-export const EVENTS: Partial<Record<number, { name: string; guests: number; time: string }>> = {
-  2: { name: "Company dinner", guests: 30, time: "6:30 pm" },
-  5: { name: "Birthday party", guests: 45, time: "8:00 pm" },
-};
 /** Made-up seats booked so far, private events not counted. */
 export const BOOKED: readonly number[] = DAYS.map((d) => d.booked);
 

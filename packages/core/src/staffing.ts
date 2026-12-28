@@ -23,6 +23,8 @@ export interface AssignedShift extends Shift {
   daypartId: string;
   /** Comes in early to open, or stays late to close. Missing = the usual shift. */
   part?: ShiftPart;
+  /** The private event this person looks after. They are extra to the budgeted slots. */
+  event?: string;
 }
 export type ShiftPart = "open" | "close";
 
@@ -47,7 +49,7 @@ export interface StaffingContext {
 export function openSlots(template: LaborTemplate, weekStart: LocalDate, assigned: ReadonlyArray<AssignedShift>): OpenSlot[] {
   const filled = new Map<string, number>();
   const key = (daypartId: string, roleId: string) => `${daypartId}|${roleId}`;
-  for (const s of assigned) filled.set(key(s.daypartId, s.roleId), (filled.get(key(s.daypartId, s.roleId)) ?? 0) + 1);
+  for (const s of assigned) if (!s.event) filled.set(key(s.daypartId, s.roleId), (filled.get(key(s.daypartId, s.roleId)) ?? 0) + 1);
 
   return expandTemplate(template, weekStart).flatMap((s) => {
     const daypartId = s.id.split(":")[2]!;
@@ -64,7 +66,7 @@ export function openSlots(template: LaborTemplate, weekStart: LocalDate, assigne
 /**
  * Put a person on a slot. The budget rate is dropped so the person's own rate is what gets costed.
  */
-export function assign(slot: Shift & { daypartId: string; part?: ShiftPart }, employeeId: string, id: string): AssignedShift {
+export function assign(slot: Shift & { daypartId: string; part?: ShiftPart; event?: string }, employeeId: string, id: string): AssignedShift {
   const { rateCents: _budgetRate, ...rest } = slot;
   return { ...rest, id, employeeId };
 }

@@ -153,3 +153,10 @@ From Cobi on a call unless marked as ours.
 - **Sales under the days.** Same week last year and projected, in dollars and covers, plus bookings and private events. Can be hidden. Daily splits, covers, bookings and events are samples until connected. Seeing them is a tick box, on for managers (ours).
 - **Tipping out with no pool** is a toggle, off to start. Cobi doesn't know the answer yet.
 - **Next: sign-in with Face ID** on people's own devices, where the device checks the face and RPM never holds it. No face matching on the shared iPad until Carolyn answers.
+
+## Kitchen, short labels, events and dining rooms (Dec 28)
+
+- Back of house comes from the BOH tab of the ALBA LA 7 Day Schedule workbook: positions, rates and headcounts. The names in the workbook look real, so every person in the app is made up, and their pay averages to the workbook's rate. The two managers with no rate, and Pizza (nobody scheduled), are left out. The workbook costs the two weekend day dishwashers at 8 hours but heads the column 6, so the app is $88 lower.
+- Schedule uses shorthand: SWLY, Projected, Booked, "Sample". Cards say who, what and when. The explanation is under Details. At most four cards show until "Show more".
+- Dining rooms are added in setup or Company details. A room flagged "Schedule staff for it" gets its own line under the days, and someone can be put in it any day. They are extra to the budgeted slots.
+- Private events are samples in the first flagged room. An event with nobody on it gives a heads-up that never blocks the schedule.

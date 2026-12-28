@@ -34,6 +34,8 @@ import { Tonight } from "./Tonight.js";
 import { Payday } from "./Payday.js";
 import { lastFullWeek, withSample } from "./pos.js";
 import { Practices } from "./Practices.js";
+import { staffOn, type Room } from "./events.js";
+import { KITCHEN, KITCHEN_TEAM, withKitchen } from "./kitchen.js";
 import { NO_SALES, project, type Sales } from "./sales.js";
 import { Opening } from "./Opening.js";
 import { Icon, Panel } from "./ui.js";
@@ -148,6 +150,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
   const company = data.docs["company"]?.["main"] as unknown as Company | undefined;
   const rules = ((data.docs["setup"]?.["access"] as unknown as { rules?: Rules } | undefined)?.rules) ?? {};
   const ways: Ways = useMemo(() => ({ ...HOUSE_RULES, ...(data.docs["setup"]?.["house"] as unknown as Partial<Ways> | undefined) }), [data.docs]);
+  const rooms = useMemo(() => (data.docs["setup"]?.["rooms"] as unknown as { list?: Room[] } | undefined)?.list ?? [], [data.docs]);
   /** The halves this person may change on the schedule. */
   const mine = SIDES.filter((s) => level !== "manager" || s === side || can(rules, level, "otherSide"));
   const open = (s: Screen) => canOpen(rules, level, s);
@@ -172,7 +175,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
   const week = weekOf(ui.weekStart);
   const template = week.status === "set" && week.budget ? week.budget : plan(week.planId);
   const nearby = useMemo(() => [-7, 7].flatMap((d) => weekOf(addDays(ui.weekStart, d)).shifts), [weekOf, ui.weekStart]);
-  const view = useMemo(() => viewWeek(house, ui.weekStart, week, template, staff, nearby, ways.restHours), [house, ui.weekStart, week, template, staff, nearby, positions, ways.restHours]);
+  const view = useMemo(() => viewWeek(house, ui.weekStart, week, template, staff, nearby, ways.restHours, rooms), [house, ui.weekStart, week, template, staff, nearby, positions, ways.restHours, rooms]);
 
   /** Every change goes through here, so every change can be undone. */
   const commit = (label: string, writes: { path: string; data: object | null }[]) => {
@@ -203,11 +206,11 @@ export function App({ saved }: { saved: Partial<UiState> }) {
   const loadSample = () => {
     // The made-up people hold the standard positions, so those come with them.
     const mine = positions ?? [];
-    const list = [...mine.map((p) => (DEFAULT_POSITIONS.some((d) => d.id === p.id) ? { ...p, removed: false } : p)), ...DEFAULT_POSITIONS.filter((d) => !mine.some((p) => p.id === d.id))];
+    const list = [...mine.map((p) => (DEFAULT_POSITIONS.some((d) => d.id === p.id) ? { ...p, removed: false } : p)), ...[...DEFAULT_POSITIONS, ...KITCHEN].filter((d) => !mine.some((p) => p.id === d.id))];
     commit("Sample team added", [
       { path: "setup/positions", data: { list } },
-      ...(planDoc("current") ? [] : [{ path: planPath("current"), data: openShifts(WORKBOOK.current) }]),
-      ...SAMPLE_TEAM.map((p) => ({ path: `people/${p.id}`, data: p })),
+      ...(planDoc("current") ? [] : [{ path: planPath("current"), data: withKitchen(openShifts(WORKBOOK.current)) }]),
+      ...[...SAMPLE_TEAM, ...KITCHEN_TEAM].map((p) => ({ path: `people/${p.id}`, data: p })),
     ]);
   };
   const startOver = () => {
@@ -294,6 +297,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
     setPositions(next);
     savePositions(made.length === 1 ? `${made[0]!.name} included` : `${made.length} jobs included`, next);
   };
+  const setRooms = (list: Room[], label: string) => commit(label, [{ path: "setup/rooms", data: { list } }]);
   const setLogo = (l: Logo | null) => commit(l ? "Logo added" : "Logo removed", [{ path: "setup/logo", data: l }]);
   const finishSetup = () => {
     if (setup) data.save("setup/main", { ...setup, step: "done" });
@@ -309,6 +313,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
       `Restaurant: ${setup.restaurant}. Setup ${stage ? "in progress: adding the team" : "finished"}.${company?.payEvery ? ` Staff are paid every ${company.payEvery}.`.replace("every twice", "twice") : ""} Current screen: ${tab}. The screens inbox, tonight, payday, hiring, cases, owner and staffapp run on made-up sample data; never present anything on them as real.`,
       `Team (${people.length}): ${people.map((p) => `${p.name} (${p.roles.map((r) => roleName(r.roleId)).join(", ")}${view.minutes.has(p.id) ? `, ${hrs(view.minutes.get(p.id)!.worked)}h this week` : ""})`).join("; ") || "nobody yet"}`,
       `Week being viewed starts ${view.ctx.weekStart}, status ${week.status}, ${view.noBudget ? "with no staffing budget yet" : hasSecond ? `using the ${PLAN_NAMES[week.planId]}` : "with one staffing budget"}. ${week.shifts.length} of ${view.slots} shifts filled. Budget ${usd(view.budgetCents)}, projected ${usd(view.projectedCents)}.`,
+      ...view.events.map((e) => `Private event (sample): ${e.name}, ${e.guests} guests, ${e.date} at ${e.start}, ${e.room}, ${staffOn(e, week.shifts).length || "nobody"} assigned`),
       ...view.fixes.flatMap((f) => { if (f.kind !== "watch") return []; const t = watchText(f.who, f.watch, house); return [`Schedule warning: ${t.title} ${t.body}`]; }),
       ...(!open("budget") ? [] : [`Sales${sampleSales.size ? " (sample figures, the register isn't connected yet; say so if you quote them)" : ""}: last weeks ${Object.entries(sales.weeks).sort().slice(-4).map(([w, c]) => `week of ${w} ${usd(c)}`).join(", ") || "none"}. Projected for the week being viewed: ${(() => { const p = project(sales, ui.weekStart); return p ? `${usd(p.cents)}, from ${p.base.from}` : "unknown"; })()}.`]),
       `Openers and closers this week: ${week.shifts.filter((s) => s.part).map((s) => `${people.find((p) => p.id === s.employeeId)?.name ?? "someone who left"} ${s.part === "open" ? "opens" : "closes"} ${dayDate(s.start.slice(0, 10) as LocalDate)}`).join(", ") || "none marked"}.`,
@@ -390,7 +395,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
       ) : stage === "details" ? (
         <main className="wrap narrow setup">
           <h1>The basics. <span>You only do this once.</span></h1>
-          <CompanyForm logo={logo} setLogo={setLogo} draft={details} setDraft={(d) => patch({ company: d })} claude={claude} submitLabel="Continue" onSubmit={(s, c) => { saveCompany(s, c); patch({ stage: "team" }); scrollTo(0, 0); }} />
+          <CompanyForm rooms={rooms} setRooms={setRooms} logo={logo} setLogo={setLogo} draft={details} setDraft={(d) => patch({ company: d })} claude={claude} submitLabel="Continue" onSubmit={(s, c) => { saveCompany(s, c); patch({ stage: "team" }); scrollTo(0, 0); }} />
         </main>
       ) : stage === "team" || !setup ? (
         <TeamStep
@@ -438,7 +443,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
         <>
           <section className="hero slim"><div className="wrap narrow"><h1>Company details</h1></div></section>
           <main className="wrap narrow"><CompanyForm
-            full logo={logo} setLogo={setLogo} draft={details} setDraft={(d) => patch({ company: d })} claude={claude} submitLabel="Save"
+            full rooms={rooms} setRooms={setRooms} logo={logo} setLogo={setLogo} draft={details} setDraft={(d) => patch({ company: d })} claude={claude} submitLabel="Save"
             onSubmit={(s, c) => { saveCompany(s, c); setToast({ text: "Company details saved", undoable: false }); go("home"); }}
           />
           <button className="link" onClick={() => patch({ stage: "opening" })}>Go through setup again</button> <button className="link bad" onClick={() => setStartingOver(true)}>Start over from scratch</button></main>

@@ -4,7 +4,9 @@ import { ACCEPT, UnreadableFile, readFile } from "./files.js";
 import { LogoProblem, readLogo, type Logo } from "./logo.js";
 import { PLACES, formatEin, type Company, type Setup } from "./model.js";
 import { payWarning, placeOf, useLookup, type Found } from "./places.js";
-import { FilePick, Icon, Segmented } from "./ui.js";
+import { newId } from "./App.js";
+import type { Room } from "./events.js";
+import { FilePick, Icon, Segmented, Switch } from "./ui.js";
 
 export interface CompanyDraft {
   /** Legal name. Only shown once a document or an earlier answer supplied one, or when editing. */
@@ -28,7 +30,8 @@ const PAY = [{ id: "week", label: "Every week" }, { id: "two weeks", label: "Eve
 const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /** The company details. Used once in setup, and again whenever someone edits them. */
-export function CompanyForm({ draft: d, setDraft, claude, submitLabel, onSubmit, logo, setLogo, full = false }: {
+export function CompanyForm({ draft: d, setDraft, claude, submitLabel, onSubmit, logo, setLogo, rooms, setRooms, full = false }: {
+  rooms: readonly Room[]; setRooms: (list: Room[], label: string) => void;
   logo: Logo | null; setLogo: (l: Logo | null) => void;
   draft: CompanyDraft; setDraft: (d: CompanyDraft) => void; claude: Claude | null; submitLabel: string; full?: boolean;
   onSubmit: (setup: Omit<Setup, "step">, company: Company) => void;
@@ -155,8 +158,42 @@ export function CompanyForm({ draft: d, setDraft, claude, submitLabel, onSubmit,
           <input id="c-name" autoComplete="off" value={d.companyName} onChange={(e) => set({ companyName: e.target.value })} />
         </label>
       )}
+      <Rooms rooms={rooms} setRooms={setRooms} />
       <button className="primary big" type="submit" disabled={reading}>{submitLabel}</button>
     </form>
+  );
+}
+
+/** Optional. A private room or a second dining room. Saved straight away, like the logo. */
+function Rooms({ rooms, setRooms }: { rooms: readonly Room[]; setRooms: (list: Room[], label: string) => void }) {
+  const [adding, setAdding] = useState<string | null>(null);
+  const change = (id: string, p: Partial<Room>, label: string) => setRooms(rooms.map((r) => (r.id === id ? { ...r, ...p } : r)), label);
+  const add = () => {
+    const name = adding?.trim();
+    if (name && !rooms.some((r) => plain(r.name) === plain(name))) setRooms([...rooms, { id: newId(), name, staff: true }], `${name} added`);
+    setAdding(null);
+  };
+  return (
+    <div className="rooms">
+      {rooms.map((r) => (
+        <div key={r.id} className="room">
+          <label className="line">Dining room
+            <input key={r.name} autoComplete="off" defaultValue={r.name} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }}
+              onBlur={(e) => { const name = e.target.value.trim(); if (!name) e.target.value = r.name; else if (name !== r.name) change(r.id, { name }, `Now called ${name}`); }} />
+          </label>
+          <Switch label="Schedule staff for it" note="It gets its own line on the schedule." on={r.staff} onChange={(staff) => change(r.id, { staff }, `${r.name}: ${staff ? "on" : "off"} the schedule`)} />
+          <button type="button" className="link" onClick={() => setRooms(rooms.filter((x) => x.id !== r.id), `${r.name} removed`)}>Remove {r.name}</button>
+        </div>
+      ))}
+      {adding === null ? <button type="button" className="secondary" onClick={() => setAdding("")}>Add another dining room</button> : (
+        <div className="room">
+          <label className="line">Name of the room
+            <input autoFocus autoComplete="off" placeholder="Private dining room" value={adding} onChange={(e) => setAdding(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} />
+          </label>
+          <div className="row"><button type="button" className="secondary" disabled={!adding.trim()} onClick={add}>Add it</button> <button type="button" className="link" onClick={() => setAdding(null)}>Cancel</button></div>
+        </div>
+      )}
+    </div>
   );
 }
 
