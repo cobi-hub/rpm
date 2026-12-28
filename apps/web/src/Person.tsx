@@ -1,3 +1,5 @@
+import { LEVELS, LEVEL_NAMES, levelOf, whoSetsPay, type Level } from "./access.js";
+import { useAccess } from "./Access.js";
 import { useState, type ReactNode } from "react";
 import { LOCAL_MINIMUM_WAGES, addDays, dateOf, type LocalDate, type Location, type StaffMember } from "@rpm/core";
 import { newId } from "./App.js";
@@ -39,6 +41,8 @@ export interface PersonFile extends StaffMember {
   /** Hours a week they asked for. The most they can be given is maxWeeklyHours. */
   wants?: number;
   records?: FileRecord[];
+  /** Set by the owner. Read from their position until then. */
+  level?: Level;
   /** Set when their position's name doesn't say whether they're a manager. */
   manager?: boolean;
   /** Days off a year. Typed for managers only, everyone else's come from the law. */
@@ -78,7 +82,7 @@ export function withPayHistory(before: PersonFile | undefined, after: PersonFile
 }
 
 /** What someone should act on, from what is actually on file. */
-export function needs(p: PersonFile, scheduled: number, weekBuilt: boolean, writeups: readonly Writeup[], today: LocalDate): string[] {
+export function needs(p: PersonFile, scheduled: number, weekBuilt: boolean, writeups: readonly Writeup[], today: LocalDate, seePay = true): string[] {
   const out: string[] = [];
   for (const r of p.records ?? []) {
     if (r.expires && r.expires < today) out.push(`${r.what} expired ${long(r.expires)}.`);
@@ -86,9 +90,9 @@ export function needs(p: PersonFile, scheduled: number, weekBuilt: boolean, writ
     if (r.kind === "document" && r.status === "Missing") out.push(`${r.what} is missing.`);
   }
   if (p.wants && weekBuilt && scheduled < p.wants * 60) out.push(`Asked for ${p.wants} hours and has ${hrs(scheduled)} this week.`);
-  if (p.roles.some((r) => !rateOf(r))) out.push("Their pay isn't on file.");
+  if (seePay && p.roles.some((r) => !rateOf(r))) out.push("Their pay isn't on file.");
   const wait = sinceRaise(p, today);
-  if (p.active && wait !== null && wait >= 12) out.push(`Pay hasn't changed in ${wait} months. Time to look at a raise.`);
+  if (seePay && p.active && wait !== null && wait >= 12) out.push(`Pay hasn't changed in ${wait} months. Time to look at a raise.`);
   const waiting = writeups.filter(unsigned).length;
   if (waiting) out.push(waiting === 1 ? "One write-up still needs a signature." : `${waiting} write-ups still need a signature.`);
   return out;
@@ -107,6 +111,7 @@ export const DayStrip = ({ p }: { p: StaffMember }) => (
 /** The short version, for when you only need to see who someone is. One more click opens everything. */
 export function PersonCard({ p, view, onClose }: { p: PersonFile; view: WeekView; onClose: () => void }) {
   const m = view.minutes.get(p.id);
+  const access = useAccess();
   return (
     <div className="over">
       <Panel title={p.name} sub={p.roles.map((r) => roleName(r.roleId)).join(", ")} onClose={onClose} foot={<a className="primary" href={`#team/${p.id}`} onClick={onClose}>See everything</a>}>
@@ -115,7 +120,7 @@ export function PersonCard({ p, view, onClose }: { p: PersonFile; view: WeekView
           <div><dt>Can work</dt><dd><DayStrip p={p} /></dd></div>
           <div><dt>Hours wanted</dt><dd>{p.wants ?? "Not added"}</dd></div>
           <div><dt>Week of {shortDate(view.ctx.weekStart)}</dt><dd className={m?.overtime ? "warn" : ""}>{hrs(m?.worked ?? 0)} hours</dd></div>
-          <div><dt>Pay</dt><dd><Pay p={p} /></dd></div>
+          {access.can("seePay") && <div><dt>Pay</dt><dd><Pay p={p} /></dd></div>}
           {p.phone && <div><dt>Phone</dt><dd><a href={`tel:${p.phone.replace(/[^+\d]/g, "")}`}>{p.phone}</a></dd></div>}
         </dl>
       </Panel>
@@ -132,8 +137,8 @@ function GuestRating({ p }: { p: PersonFile }) {
   return (
     <>
       <h3>From guests</h3>
-      {sample ? <><div className="rating"><b>{(4.3 + (n % 7) / 10).toFixed(1)}</b><span>out of 5<small>{18 + (n % 40)} surveys, last 90 days</small></span></div><span className="badge">Sample until your reservation system is connected</span></>
-        : <p className="note">Their rating from guest surveys fills in by itself once your reservation system is connected.</p>}
+      {sample ? <><div className="rating"><b>{(4.3 + (n % 7) / 10).toFixed(1)}</b><span>out of 5<small>{18 + (n % 40)} surveys, last 90 days</small></span></div><span className="badge">Sample until Resy and Bilt are connected</span></>
+        : <p className="note">Their rating from guest surveys fills in by itself once Resy and Bilt are connected.</p>}
       <h3>From managers</h3>
     </>
   );
@@ -143,6 +148,10 @@ export function Person({ p, view, writeups, house, employees, team, edit, save, 
   p: PersonFile; view: WeekView; writeups: Writeup[]; house: Location; employees: number; team: readonly PersonFile[]; edit: () => void; save: (p: PersonFile, label: string) => void; writeUp: () => void; openWriteup: (w: Writeup) => void;
 }) {
   const [photoNote, setPhotoNote] = useState("");
+  const access = useAccess();
+  const seePay = access.can("seePay");
+  const mayEdit = access.can("people");
+  const level = levelOf(p);
   const today = localToday();
   const m = view.minutes.get(p.id);
   const shifts = view.week.shifts.filter((s) => s.employeeId === p.id).sort((a, b) => a.start.localeCompare(b.start));
@@ -151,8 +160,8 @@ export function Person({ p, view, writeups, house, employees, team, edit, save, 
   const others = othersPay(p, team);
   const paid = samplePay(p);
   const steady = reliability(p, team, today);
-  const add = (what: string) => <button className="link" onClick={edit}>Add {what}</button>;
-  const todo = needs(p, m?.worked ?? 0, view.week.shifts.length > 0, writeups, today);
+  const add = (what: string) => !mayEdit ? <>Not added</> : <button className="link" onClick={edit}>Add {what}</button>;
+  const todo = needs(p, m?.worked ?? 0, view.week.shifts.length > 0, writeups, today, seePay);
   const records = (next: FileRecord[], label: string) => save({ ...p, records: next }, label);
   const pickPhoto = (f: File | undefined) => {
     if (!f) return;
@@ -179,12 +188,12 @@ export function Person({ p, view, writeups, house, employees, team, edit, save, 
               </label>
               <div><h1>{p.name}</h1><p>{p.roles.map((r) => roleName(r.roleId)).join(", ")}{!p.active && " · Left the team"}</p>{photoNote && <p className="note bad" role="alert">{photoNote}</p>}</div>
             </div>
-            <div className="hero-actions"><button className="ghost" onClick={writeUp}><Icon name="note" />Write up</button><button className="primary" onClick={edit}>Edit</button></div>
+            <div className="hero-actions">{access.can("writeups") && <button className="ghost" onClick={writeUp}><Icon name="note" />Write up</button>}{mayEdit && <button className="primary" onClick={edit}>Edit</button>}</div>
           </div>
-          <div className="figures four">
+          <div className={`figures ${seePay ? "four" : ""}`}>
             <div><span>Started</span><b>{p.started ? long(p.started) : "–"}</b><small>{p.started ? since(p.started, today) : add("start date")}</small></div>
-            <div><span>Pay</span><b>{rateOf(p.roles[0]!) ? <>${money(rateOf(p.roles[0]!))}<i> an hour</i></> : add("pay")}</b><small>{tippedAs(p.roles[0]!) ? "Plus tips" : "Not tipped"}</small></div>
-            <div><span>Last pay change</span><b>{pay[0] ? long(pay[0].date) : "–"}</b><small>{pay[0]?.what ?? "None recorded"}</small></div>
+            {seePay && <><div><span>Pay</span><b>{rateOf(p.roles[0]!) ? <>${money(rateOf(p.roles[0]!))}<i> an hour</i></> : add("pay")}</b><small>{tippedAs(p.roles[0]!) ? "Plus tips" : "Not tipped"}</small></div>
+            <div><span>Last pay change</span><b>{pay[0] ? long(pay[0].date) : "–"}</b><small>{pay[0]?.what ?? "None recorded"}</small></div></>}
             <div className={m?.overtime ? "bad" : ""}><span>Week of {shortDate(view.ctx.weekStart)}</span><b>{hrs(m?.worked ?? 0)}<i> hours</i></b><small>{p.wants ? `Wants ${p.wants}` : add("hours wanted")}</small></div>
           </div>
         </div>
@@ -194,33 +203,38 @@ export function Person({ p, view, writeups, house, employees, team, edit, save, 
         <div className="file">
           <section>
             <h2>Week of {shortDate(view.ctx.weekStart)}</h2>
-            {shifts.length ? <dl className="facts">{shifts.map((s) => <div key={s.id}><dt>{dayDate(dateOf(s.start))}</dt><dd>{span(s)}<small>{s.part && `${PART_NAMES[s.part]}, `}{roleName(s.roleId)}</small></dd></div>)}<div><dt>Wages before tips</dt><dd>{usd(m?.cents ?? 0)}</dd></div></dl> : <p className="note">No shifts yet.</p>}
-            <a className="link" href="#schedule">Open the schedule</a>
+            {shifts.length ? <dl className="facts">{shifts.map((s) => <div key={s.id}><dt>{dayDate(dateOf(s.start))}</dt><dd>{span(s)}<small>{s.part && `${PART_NAMES[s.part]}, `}{roleName(s.roleId)}</small></dd></div>)}{seePay && <div><dt>Wages before tips</dt><dd>{usd(m?.cents ?? 0)}</dd></div>}</dl> : <p className="note">No shifts yet.</p>}
+            {access.can("schedule") && <a className="link" href="#schedule">Open the schedule</a>}
           </section>
           <section>
             <h2>Contact</h2>
             <dl className="facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
           </section>
-          <section>
+          {seePay && <><section>
             <h2>Positions and pay</h2>
             <dl className="facts">
               {p.roles.map((r) => <div key={r.roleId}><dt>{roleName(r.roleId)}</dt><dd>{rateOf(r) ? `$${money(rateOf(r))} an hour` : add("pay")}<small>{tippedAs(r) ? "Tipped" : "Not tipped"}</small></dd></div>)}
               {pay.map((r) => <div key={r.id}><dt>{long(r.date)}</dt><dd>{r.what}</dd></div>)}
               {others && <div><dt>Others in this position</dt><dd>${money(others.cents)} an hour<small>Average of {others.count}</small></dd></div>}
             </dl>
-            <button className="link" onClick={edit}>Change pay</button>
+            {mayEdit && access.canSetPay(level) ? <button className="link" onClick={edit}>Change pay</button> : <p className="note">Only {whoSetsPay(access.rules, level)} can change this.</p>}
           </section>
           <section>
             <h2>What they've made</h2>
-            {paid ? <><table className="sheet"><thead><tr><th scope="col" /><th scope="col" className="num">Hours</th><th scope="col" className="num">Wages</th><th scope="col" className="num">Tips</th><th scope="col" className="num">An hour</th></tr></thead><tbody>{paid.map((x) => <tr key={x.label}><th scope="row">{x.label}</th><td className="num">{x.hours.toLocaleString("en-US")}</td><td className="num">{usd(x.wages)}</td><td className="num">{x.tips ? usd(x.tips) : "–"}</td><td className="num"><b>${money(Math.round((x.wages + x.tips) / x.hours))}</b></td></tr>)}</tbody></table><span className="badge">Sample until your time clock and payroll are connected</span></>
-              : <p className="note">Hours, wages and tips fill in here once your time clock and payroll are connected.</p>}
-          </section>
+            {paid ? <><table className="sheet"><thead><tr><th scope="col" /><th scope="col" className="num">Hours</th><th scope="col" className="num">Wages</th><th scope="col" className="num">Tips</th><th scope="col" className="num">An hour</th></tr></thead><tbody>{paid.map((x) => <tr key={x.label}><th scope="row">{x.label}</th><td className="num">{x.hours.toLocaleString("en-US")}</td><td className="num">{usd(x.wages)}</td><td className="num">{x.tips ? usd(x.tips) : "–"}</td><td className="num"><b>${money(Math.round((x.wages + x.tips) / x.hours))}</b></td></tr>)}</tbody></table><span className="badge">Sample until RPM's time clock and payroll are running</span></>
+              : <p className="note">Hours, wages and tips fill in here once RPM's time clock and payroll are running.</p>}
+          </section></>}
           <TimeOff p={p} house={house} employees={employees} save={save} />
-          <section>
+          {access.can("writeups") && <section>
             <h2>Write-ups</h2>
             {writeups.length ? <ul className="lines">{writeups.map((w) => <li key={w.id}><button onClick={() => openWriteup(w)}><b>{w.reason || "Write-up"}</b><small className={unsigned(w) ? "warn" : ""}>{long(w.date)}, {stateOf(w).toLowerCase()}</small></button></li>)}</ul> : <p className="note">None on record.</p>}
             <button className="link" onClick={writeUp}>Write up</button>
-          </section>
+          </section>}
+          {access.level === "owner" && <section>
+            <h2>Access</h2>
+            <label className="field">What they can see in the app<select value={level} onChange={(e) => save({ ...p, level: e.target.value as Level }, `${p.name}: ${LEVEL_NAMES[e.target.value as Level]}`)}>{LEVELS.map((l) => <option key={l} value={l}>{LEVEL_NAMES[l]}</option>)}</select></label>
+            <a className="link" href="#access">See what each level can do</a>
+          </section>}
           {SECTIONS.map((s) => (
             <Records key={s.kind} s={s} intro={s.kind === "review" && p.roles.some((r) => SERVES.test(roleName(r.roleId))) ? <GuestRating p={p} /> : undefined} list={recordsOf(p, s.kind)} today={today}
               summary={s.kind === "attendance" && year.length ? `Last 12 months: ${year.filter((r) => /^late/i.test(r.what)).length} late, ${year.filter((r) => /call/i.test(r.what)).length} call-outs, ${year.filter((r) => /no.?show/i.test(r.what)).length} no-shows.${steady.others === null ? "" : ` Late or missed without an excuse: ${steady.own}. Others in this position average ${steady.others.toFixed(1)}.`} Excused days never count.` : ""}

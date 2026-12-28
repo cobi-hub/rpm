@@ -1,0 +1,93 @@
+import type { StaffMember } from "@rpm/core";
+import { isManager } from "./leave.js";
+import { roleName } from "./model.js";
+import type { PersonFile } from "./Person.js";
+import type { Screen } from "./intents.js";
+
+/**
+ * Who sees and does what. Each level starts with sensible answers and every one is a tick box.
+ * To add a level or a permission, add it here: the screen, menu and inbox follow.
+ */
+export const LEVELS = ["owner", "hr", "gm", "manager", "employee"] as const;
+export type Level = (typeof LEVELS)[number];
+export const LEVEL_NAMES: Record<Level, string> = { owner: "Owner", hr: "HR", gm: "General manager", manager: "Manager", employee: "Employee" };
+/** For the middle of a sentence. */
+export const LEVEL_WORDS: Record<Level, string> = { owner: "the owner", hr: "HR", gm: "the general manager", manager: "a manager", employee: "an employee" };
+
+export type Permission = "schedule" | "budget" | "people" | "seePay" | "changePay" | "gmPay" | "payroll" | "writeups" | "hiring" | "cases" | "company";
+interface Box<Id extends string> { id: Id; group: string; label: string; note?: string; needs?: Permission; on: readonly Level[]; /** Levels that may never have it. */ never?: readonly Level[] }
+
+export const PERMISSIONS: readonly Box<Permission>[] = [
+  { id: "schedule", group: "Schedule and budget", label: "Build and set the schedule", on: ["owner", "gm", "manager"] },
+  { id: "budget", group: "Schedule and budget", label: "Change the budget", needs: "seePay", on: ["owner", "gm"] },
+  { id: "people", group: "Team", label: "Add people and edit their details", on: ["owner", "hr", "gm"] },
+  { id: "writeups", group: "Team", label: "Write people up", on: ["owner", "hr", "gm", "manager"] },
+  { id: "hiring", group: "Team", label: "Hiring and new hire paperwork", on: ["owner", "hr", "gm"] },
+  { id: "cases", group: "Team", label: "HR cases and complaints", note: "A complaint can be about a manager, so choose carefully.", on: ["owner", "hr"] },
+  { id: "seePay", group: "Pay", label: "See what everyone is paid", on: ["owner", "hr", "gm"] },
+  { id: "payroll", group: "Pay", label: "Fix hours, tips and payroll", needs: "seePay", on: ["owner", "gm"] },
+  { id: "changePay", group: "Pay", label: "Give raises and change pay", note: "Never their own.", needs: "seePay", on: ["owner", "gm"] },
+  { id: "gmPay", group: "Pay", label: "Change the general manager's pay", needs: "seePay", on: ["owner"], never: ["gm", "manager"] },
+  { id: "company", group: "Company", label: "Company details and all restaurants", on: ["owner"] },
+];
+
+export type Topic = "inSchedule" | "inPayroll" | "inRaises" | "inGmPay" | "inWriteups" | "inPaperwork" | "inCases" | "inBusiness";
+/** What lands in their inbox. Being allowed to do something doesn't mean wanting to be asked about it. */
+export const TOPICS: readonly (Box<Topic> & { needs: Permission })[] = [
+  { id: "inSchedule", group: "In their inbox", label: "Call-outs, swaps and open shifts", needs: "schedule", on: ["gm", "manager"] },
+  { id: "inPayroll", group: "In their inbox", label: "Payroll and tip problems", needs: "payroll", on: ["gm"] },
+  { id: "inRaises", group: "In their inbox", label: "Raises to approve", needs: "changePay", on: ["gm"] },
+  { id: "inGmPay", group: "In their inbox", label: "The general manager's own pay", needs: "gmPay", on: ["owner"], never: ["gm", "manager"] },
+  { id: "inWriteups", group: "In their inbox", label: "Write-ups waiting for something", needs: "writeups", on: ["hr", "gm"] },
+  { id: "inPaperwork", group: "In their inbox", label: "New hire paperwork and expiring cards", needs: "hiring", on: ["hr"] },
+  { id: "inCases", group: "In their inbox", label: "HR cases and complaints", needs: "cases", on: ["hr"] },
+  { id: "inBusiness", group: "In their inbox", label: "Going over budget, across all restaurants", needs: "company", on: ["owner"] },
+];
+
+export type Key = Permission | Topic;
+const BOXES: readonly Box<Key>[] = [...PERMISSIONS, ...TOPICS];
+/** Only what differs from the starting answers is saved, so a new permission starts sensibly everywhere. */
+export type Rules = Partial<Record<Level, Partial<Record<Key, boolean>>>>;
+
+const box = (k: Key) => BOXES.find((b) => b.id === k)!;
+export const offered = (level: Level) => BOXES.filter((b) => !b.never?.includes(level));
+
+export function can(rules: Rules, level: Level, key: Key): boolean {
+  const b = box(key);
+  if (level === "employee" || b.never?.includes(level)) return false;
+  if (b.needs && !can(rules, level, b.needs)) return false;
+  return rules[level]?.[key] ?? b.on.includes(level);
+}
+
+/** Ticking something ticks what it depends on. Unticking leaves the rest as it was, but switched off. */
+export function setBox(rules: Rules, level: Level, key: Key, on: boolean): Rules {
+  const mine = { ...rules[level], [key]: on };
+  for (let need = on ? box(key).needs : undefined; need; need = box(need).needs) mine[need] = true;
+  return { ...rules, [level]: mine };
+}
+
+/** Things nobody would be able to do, so they can be pointed out. */
+export const nobody = (rules: Rules) => PERMISSIONS.filter((p) => !LEVELS.some((l) => can(rules, l, p.id)));
+
+const fromNames = (names: readonly string[]): Level | null =>
+  names.some((n) => /\bowner\b/i.test(n)) ? "owner" : names.some((n) => /\bgeneral manager\b|\bgm\b/i.test(n)) ? "gm" : names.some((n) => /\bhr\b|human resources/i.test(n)) ? "hr" : null;
+/** Set by the owner, or read from their position until then. */
+export const levelOf = (p: PersonFile, names: readonly string[] = p.roles.map((r: StaffMember["roles"][number]) => roleName(r.roleId))): Level =>
+  p.level ?? fromNames(names) ?? (isManager(p, names) ? "manager" : "employee");
+
+/** Nobody but an owner can touch the pay of someone at their own level, which covers their own. */
+export function canSetPay(rules: Rules, by: Level, target: Level): boolean {
+  if (by === "owner") return target === "gm" ? can(rules, by, "gmPay") : can(rules, by, "changePay");
+  if (target === by || target === "owner" || target === "hr") return false;
+  return can(rules, by, target === "gm" ? "gmPay" : "changePay");
+}
+export const whoSetsPay = (rules: Rules, target: Level) => LEVELS.filter((l) => canSetPay(rules, l, target)).map((l) => LEVEL_WORDS[l]).join(" or ") || "nobody right now";
+
+const SCREEN_NEEDS: Partial<Record<Screen, Permission>> = { schedule: "schedule", tonight: "schedule", budget: "budget", import: "people", writeups: "writeups", hiring: "hiring", cases: "cases", payday: "payroll", company: "company", owner: "company" };
+export function canOpen(rules: Rules, level: Level, screen: Screen): boolean {
+  if (level === "employee") return screen === "staffapp";
+  // Only an owner decides who gets in, so nobody can give themselves more.
+  if (screen === "access") return level === "owner";
+  const need = SCREEN_NEEDS[screen];
+  return !need || can(rules, level, need);
+}

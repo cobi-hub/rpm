@@ -5,6 +5,7 @@ import {
   DAY, PART_NAMES, PLAN_NAMES, ROLES, clock, dayDate, hrs, partTimes, roleName, scheduleText, shiftTimes, shortDate, span, usd, watchText,
   type Fix, type PlanId, type Week, type WeekView,
 } from "./model.js";
+import { useAccess } from "./Access.js";
 import { Icon, Panel, Segmented, useMedia } from "./ui.js";
 
 export type Selection = { kind: "new"; daypartId: string; roleId: string } | { kind: "shift"; id: string } | { kind: "set" };
@@ -251,13 +252,14 @@ function DayView(p: Props) {
 }
 
 function ByPerson({ view, selection, select, openCard }: Props) {
+  const seePay = useAccess().can("seePay");
   const people = view.ctx.staff.filter((s) => s.active || view.minutes.has(s.id));
   if (!people.length) return <div className="card empty">Nobody on the team yet.</div>;
   return (
     <div className="card scroll">
       <table className="people">
         <thead>
-          <tr><th scope="col">Name</th>{DAY.map((d, i) => <th key={d} scope="col">{d} {+addDays(view.ctx.weekStart, i).slice(8)}</th>)}<th scope="col" className="num">Hours</th><th scope="col" className="num">Cost</th></tr>
+          <tr><th scope="col">Name</th>{DAY.map((d, i) => <th key={d} scope="col">{d} {+addDays(view.ctx.weekStart, i).slice(8)}</th>)}<th scope="col" className="num">Hours</th>{seePay && <th scope="col" className="num">Cost</th>}</tr>
         </thead>
         <tbody>
           {people.map((s) => {
@@ -280,7 +282,7 @@ function ByPerson({ view, selection, select, openCard }: Props) {
                   );
                 })}
                 <td className={`num ${m?.overtime || (m?.worked ?? 0) > s.maxWeeklyHours * 60 ? "warn" : ""}`}><b>{hrs(m?.worked ?? 0)}</b><small>of {s.maxWeeklyHours}</small></td>
-                <td className="num">{usd(m?.cents ?? 0)}</td>
+                {seePay && <td className="num">{usd(m?.cents ?? 0)}</td>}
               </tr>
             );
           })}
@@ -332,6 +334,7 @@ function Picker({ view, selection, select, saveWeek, openCard }: Props & { selec
   const current = shift && ctx.staff.find((p) => p.id === shift.employeeId);
   const choices = ranked.filter((c) => c.employeeId !== shift?.employeeId);
   const easy = choices.filter((c) => c.status === "ok");
+  const seePay = useAccess().can("seePay");
   const rest = choices.filter((c) => c.status !== "ok");
   const name = (id: string) => ctx.staff.find((p) => p.id === id)?.name ?? "";
   const role = roleName(slot.roleId);
@@ -366,11 +369,11 @@ function Picker({ view, selection, select, saveWeek, openCard }: Props & { selec
         <span className="who">
           <b>{name(c.employeeId)}</b>
           <small className={c.status === "ok" ? "" : "warn"}>
-            {best ? "Best pick · " : c.status === "ok" ? "" : `${WHY[c.status]}${c.status === "overtime" ? ` adds ${usd(c.addedPremiumCents)}` : ""} · `}
+            {best ? "Best pick · " : c.status === "ok" ? "" : `${WHY[c.status]}${c.status === "overtime" && seePay ? ` adds ${usd(c.addedPremiumCents)}` : ""} · `}
             {hrs(c.minutesBefore)} hours so far
           </small>
         </span>
-        <span className="cost">+{usd(c.addedCents)}</span>
+        {seePay && <span className="cost">+{usd(c.addedCents)}</span>}
       </button>
     </li>
   );
@@ -425,6 +428,7 @@ function SetPanel({ view, select, setWeek }: Props) {
 }
 
 function Thinking({ view, previous, duplicate, saveWeek, fill, select, loadSample, noTeam, hidden, setBy }: Props & { noTeam: boolean; hidden: boolean }) {
+  const seePay = useAccess().can("seePay");
   const { week, ctx, fixes } = view;
   const shifts = week.shifts;
   const open = (id: string) => select({ kind: "shift", id });
@@ -440,9 +444,9 @@ function Thinking({ view, previous, duplicate, saveWeek, fill, select, loadSampl
         return <Card key={f.key} tone="bad" tag="Left the team" title={`${f.who} is off the team and still has ${f.shiftIds.length} ${f.shiftIds.length === 1 ? "shift" : "shifts"}.`} action="Open them up" onClick={() => saveWeek(`${f.who}'s shifts opened up`, { shifts: shifts.filter((s) => !f.shiftIds.includes(s.id)) })} />;
       case "overtime":
         return (
-          <Card key={f.key} tone="warn" tag="Overtime" title={`${f.who} has ${hrs(f.minutes)} hours of overtime, ${usd(f.costCents)} extra.`}
+          <Card key={f.key} tone="warn" tag="Overtime" title={`${f.who} has ${hrs(f.minutes)} hours of overtime${seePay ? `, ${usd(f.costCents)} extra` : ""}.`}
             body={f.move ? `${f.move.to} is free ${dayDate(f.move.date)} and stays under overtime.` : "Nobody trained is free to take a shift."}
-            {...(f.move ? { action: `Move it, save ${usd(f.move.savesCents)}`, onClick: () => saveWeek(`${f.move!.to} takes ${f.who}'s ${dayDate(f.move!.date)} shift`, { shifts: shifts.map((s) => (s.id === f.move!.shiftId ? assign(s, f.move!.toId, s.id) : s)) }) } : { action: "See the hours", onClick: () => setBy("person") })}
+            {...(f.move ? { action: seePay ? `Move it, save ${usd(f.move.savesCents)}` : "Move it", onClick: () => saveWeek(`${f.move!.to} takes ${f.who}'s ${dayDate(f.move!.date)} shift`, { shifts: shifts.map((s) => (s.id === f.move!.shiftId ? assign(s, f.move!.toId, s.id) : s)) }) } : { action: "See the hours", onClick: () => setBy("person") })}
           />
         );
       case "watch": {
@@ -456,9 +460,9 @@ function Thinking({ view, previous, duplicate, saveWeek, fill, select, loadSampl
         );
       }
       case "split":
-        return <Card key={f.key} tone="warn" tag="Split shift" title={`${f.who} is owed ${usd(f.costCents)} extra for a split shift on ${dayDate(f.date)}.`} />;
+        return <Card key={f.key} tone="warn" tag="Split shift" title={`${f.who} is owed ${seePay ? `${usd(f.costCents)} ` : ""}extra for a split shift on ${dayDate(f.date)}.`} />;
       case "spread":
-        return <Card key={f.key} tone="warn" tag="Long day" title={`${f.who}'s day on ${dayDate(f.date)} runs past 10 hours start to finish and adds ${usd(f.costCents)}.`} />;
+        return <Card key={f.key} tone="warn" tag="Long day" title={`${f.who}'s day on ${dayDate(f.date)} runs past 10 hours start to finish${seePay ? ` and adds ${usd(f.costCents)}` : ", which adds pay"}.`} />;
       case "extra":
         return <Card key={f.key} tone="warn" tag="Past the budget" title={`${dayDate(f.date)} has ${f.have} on ${roleName(f.roleId).toLowerCase()}. The budget calls for ${f.need}.`} action="Review" onClick={() => open(shifts.filter((s) => s.daypartId === f.daypartId && s.roleId === f.roleId).at(-1)!.id)} />;
       case "over":

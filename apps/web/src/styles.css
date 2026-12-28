@@ -578,3 +578,5 @@ main.narrow-in { max-width: 860px; margin-inline: auto; } .hero:has(+ .narrow-in
 }
 @media (max-width: 819px) { .dayahead .sheet { font-size: 14px; } .dayahead .sheet th, .dayahead .sheet td { padding-inline: 4px; white-space: normal; } .dayahead .sheet td { white-space: nowrap; } .file .sheet { font-size: 14px; } .file .sheet th, .file .sheet td { padding-inline: 3px; } .said-rows > div { grid-template-columns: 1fr; gap: 4px; } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
+.viewing { position: sticky; top: 0; z-index: 40; display: flex; align-items: center; justify-content: center; gap: 16px; min-height: 48px; padding: 4px 20px; background: #000; color: #fff; font-size: 15px; } .viewing button { min-height: 44px; color: #fff; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.level-about { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin: 8px 0; } .level-about .note { flex: 1 1 260px; margin: 0; } .access h2 { margin-top: 34px; }

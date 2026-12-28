@@ -15,7 +15,7 @@ export function Tonight({ demo, act }: { demo: Demo; act: Act }) {
   const row = (label: string, plan: string, now: string, warn = false) => <tr><th scope="row">{label}</th><td className="num">{plan}</td><td className={`num ${warn ? "bad" : ""}`}><b>{now}</b></td></tr>;
   return (
     <>
-      <SampleHero title="Tonight" sub="Thursday, 8:12 pm" needs="your POS and time clock are connected" />
+      <SampleHero title="Tonight" sub="Thursday, 8:12 pm" needs="your POS and the time clock are connected" />
       <main className="wrap narrow-in">
         <table className="sheet versus"><thead><tr><th scope="col" /><th scope="col" className="num">Planned</th><th scope="col" className="num">So far</th></tr></thead><tbody>
           {row("Covers", "140", "96")}

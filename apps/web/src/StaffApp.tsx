@@ -18,7 +18,7 @@ export function StaffApp({ demo, act }: { demo: Demo; act: Act }) {
   const [hr, setHr] = useState(false);
   const [statement, setStatement] = useState(false);
   const got = (id: string) => demo.done?.[`staff:${id}`];
-  const choose = (id: string, yes: string, no: string) => got(id) ? <p className="answered">{got(id) === "Clock me out" ? "Clocked out at 11:52 pm" : got(id) === "Clock in" ? "Clocked in at 4:28 pm" : got(id)} <button className="link" onClick={() => act(`staff:${id}`, null, "Taken back")}>Change</button></p> : <div className="row"><button className="secondary" onClick={() => act(`staff:${id}`, no, no)}>{no}</button><button className="primary" onClick={() => act(`staff:${id}`, yes, yes)}>{yes}</button></div>;
+  const choose = (id: string, yes: string, no: string) => got(id) ? <p className="answered">{got(id)} <button className="link" onClick={() => act(`staff:${id}`, null, "Taken back")}>Change</button></p> : <div className="row"><button className="secondary" onClick={() => act(`staff:${id}`, no, no)}>{no}</button><button className="primary" onClick={() => act(`staff:${id}`, yes, yes)}>{yes}</button></div>;
   const facts = (rows: [string, string, string?][]) => <dl className="facts">{rows.map(([a, b, c]) => <div key={a}><dt>{a}</dt><dd>{b}{c && <small>{c}</small>}</dd></div>)}</dl>;
   return (
     <>
@@ -28,8 +28,8 @@ export function StaffApp({ demo, act }: { demo: Demo; act: Act }) {
           <div className="phone-body" key={`${tab}${hr}`}>
             {hr ? <HrCall lang={lang} sent={got("hr")} send={(x) => act("staff:hr", x, x ? "Sent to HR. Sample, nobody was contacted" : "Taken back")} close={() => setHr(false)} />
               : tab === "Home" ? <><h2>Hi, Carmen</h2>
-                <section className="alerting"><small>Last night</small><b>You forgot to clock out</b><p>You left at 11:52 pm. Clock out then?</p>{choose("out", "Clock me out", "Still working")}</section>
-                <section><small>Last night</small><b>Did you take your meal break?</b><p>There's no break on your time card.</p>{choose("meal", "Yes, 4:30 to 5:00", "No break")}<p className="note">Your answer goes to your manager and stays with your hours.</p></section><section><small>Tonight, Runner</small><b className="large">4:30 pm to close</b><p>Pre-shift at 4:15 with Rita.</p>{choose("in", "Clock in", "Running late")}</section>
+                <section className="alerting"><small>Last night</small><b>You forgot to clock out</b><p>Your last check closed at 11:52 pm. Your manager fixes the time.</p>{choose("out", "I left at 11:52", "It was another time")}</section>
+                <section><small>Last night</small><b>Did you take your meal break?</b><p>There's no break on your time card.</p>{choose("meal", "Yes, 4:30 to 5:00", "No break")}<p className="note">Your answer goes to your manager and stays with your hours.</p></section><section><small>Tonight, Runner</small><b className="large">4:30 pm to close</b><p>Pre-shift at 4:15 with Rita.</p><p className="note">Clock in on the restaurant's iPad when you get here.</p>{choose("in", "On my way", "Running late")}</section>
                 <section><b>Notes for tonight</b><p>Party of 20 in the back room at 7:30. The branzino is out, offer the orata.</p></section>
                 <section><b>Theo wants to swap</b><p>Your Saturday dinner for his Sunday brunch. Rita has the last word.</p>{choose("swap", "Accept", "No thanks")}</section></>
               : tab === "Schedule" ? <><h2>My schedule</h2>{facts([["Mon", "Off"], ["Tue", "5:00 to 11:00 pm", "Worked 6.25 hours"], ["Wed", "5:00 to 11:30 pm", "Worked 6.5 hours"], ["Thu", "4:30 to 11:30 pm", "Worked 7.25 hours"], ["Fri", "4:30 pm to close", "Tonight"], ["Sat", "4:30 pm to close"], ["Sun", "Off"]])}

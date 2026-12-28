@@ -18,7 +18,7 @@ export function Payday({ week, start, house, demo, act, setRules, say }: { week:
   const toNight = (n: number) => { setDay(n); setTab("night"); };
   return (
     <>
-      <SampleHero title="Hours and tips" sub={`Week of ${shortDate(week)}`} needs="your time clock and POS are connected"><Segmented label="View" value={tab} options={TABS.map((x) => (x.id === "close" ? { ...x, alert: d.open.length } : x))} onChange={setTab} /></SampleHero>
+      <SampleHero title="Hours and tips" sub={`Week of ${shortDate(week)}`} needs="the time clock and your POS are connected"><Segmented label="View" value={tab} options={TABS.map((x) => (x.id === "close" ? { ...x, alert: d.open.length } : x))} onChange={setTab} /></SampleHero>
       <main className="wrap">
         {tab === "close" ? <Close {...{ d, demo, act, setWho, toNight, say, fix: setFixing }} /> : tab === "night" ? <Night {...{ d, day, setDay, setWho, demo, act, fix: setFixing }} /> : tab === "week" ? <Week {...{ d, demo, setWho, toNight }} /> : <Rules demo={demo} setRules={setRules} />}
       </main>

@@ -1,9 +1,13 @@
 import type { LocalDate } from "@rpm/core";
+import type { Screen } from "./intents.js";
 import { Talk, type Assistant } from "./Assistant.js";
 import { hrs, shortDate, usd, type WeekView } from "./model.js";
+import { canOpen } from "./access.js";
+import { useAccess } from "./Access.js";
 import { Icon } from "./ui.js";
 
 export function Home({ it, view, people, writeups, nextWeek }: { it: Assistant; view: WeekView; people: number; writeups: { total: number; waiting: number }; nextWeek: LocalDate }) {
+  const { rules, level } = useAccess();
   const hour = new Date().getHours();
   const open = view.open.length;
   const overtime = [...view.minutes.values()].reduce((n, m) => n + m.overtime, 0);
@@ -24,7 +28,7 @@ export function Home({ it, view, people, writeups, nextWeek }: { it: Assistant; 
       </section>
       <section>
         <nav className="tiles" aria-label="Screens">
-          {tiles.map((t) => <a key={t.href} href={t.href}><b>{t.title}</b><small className={t.warn ? "warn" : ""}>{t.sub}</small><Icon name="right" /></a>)}
+          {tiles.filter((t) => canOpen(rules, level, t.href.slice(1) as Screen)).map((t) => <a key={t.href} href={t.href}><b>{t.title}</b><small className={t.warn ? "warn" : ""}>{t.sub}</small><Icon name="right" /></a>)}
         </nav>
       </section>
     </main>

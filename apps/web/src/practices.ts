@@ -40,7 +40,7 @@ export interface Finding {
   costCents: number;
 }
 /** Looks at the week on the schedule and says what is behind each person's overtime. */
-export function diagnose(view: WeekView): Finding[] {
+export function diagnose(view: WeekView, seePay = true): Finding[] {
   const { shifts } = view.week;
   const active = view.ctx.staff.filter((p) => p.active);
   return view.fixes.flatMap((f) => {
@@ -63,7 +63,7 @@ export function diagnose(view: WeekView): Finding[] {
     if (!why.length) why.push(`${hrs(worked)} hours over ${days} ${days === 1 ? "day" : "days"}.`);
     // Someone free on one of these shifts, even if the switch saves nothing after spread-of-hours and the like.
     const free = !f.move && mine.flatMap((s) => { const c = rankCandidates(view.ctx, s, shifts.filter((x) => x.id !== s.id)).find((x) => x.employeeId !== id && x.status === "ok"); return c ? [{ s, c }] : []; })[0];
-    const todo = f.move ? `Move ${dayDate(f.move.date)} to ${f.move.to} and save ${usd(f.move.savesCents)}.`
+    const todo = f.move ? `Move ${dayDate(f.move.date)} to ${f.move.to}${seePay ? ` and save ${usd(f.move.savesCents)}` : ""}.`
       : free ? `${active.find((x) => x.id === free.c.employeeId)?.name} could take ${dayDate(free.s.start.slice(0, 10))}.`
       : `Nobody else is free with hours left. Train or hire one more ${roleName(roles[0] ?? "")}.`;
     return [{ who: f.who, why, todo, costCents: f.costCents }];

@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { formatCents, minimumWageFor, JURISDICTIONS, type Location, type StaffMember, type Weekday } from "@rpm/core";
+import { levelOf, whoSetsPay } from "./access.js";
+import { useAccess } from "./Access.js";
 import { newId } from "./App.js";
 import { ALL_ROLES, DAY, ROLES, hrs, roleName, type WeekView } from "./model.js";
 import { Avatar, type PersonFile } from "./Person.js";
@@ -47,6 +49,8 @@ export function Team({ staff, view, draft, setDraft, save, loadSample }: {
   save: SavePerson; loadSample: () => void;
 }) {
   const [find, setFind] = useState("");
+  const access = useAccess();
+  const mayEdit = access.can("people");
   const active = staff.filter((p) => p.active);
   const shown = active.filter((p) => `${p.name} ${p.roles.map((r) => roleName(r.roleId)).join(" ")}`.toLowerCase().includes(find.trim().toLowerCase()));
   const sample = active.some((p) => p.id.startsWith("sample-"));
@@ -55,8 +59,8 @@ export function Team({ staff, view, draft, setDraft, save, loadSample }: {
     <>
       <section className="hero slim">
         <div className="wrap hero-row">
-          <div><h1>Team</h1><p>{active.length === 1 ? "1 person" : `${active.length} people`}. Who can work what, when, and for how much.</p></div>
-          <div className="hero-actions"><a className="ghost" href="#import"><Icon name="file" />Import</a><button className="primary light" onClick={() => setDraft(BLANK_PERSON)}><Icon name="plus" />Add person</button></div>
+          <div><h1>Team</h1><p>{active.length === 1 ? "1 person" : `${active.length} people`}. Who can work what and when{access.can("seePay") ? ", and for how much" : ""}.</p></div>
+          {mayEdit && <div className="hero-actions"><a className="ghost" href="#import"><Icon name="file" />Import</a><button className="primary light" onClick={() => setDraft(BLANK_PERSON)}><Icon name="plus" />Add person</button></div>}
         </div>
       </section>
       <main className="wrap split">
@@ -78,7 +82,7 @@ export function Team({ staff, view, draft, setDraft, save, loadSample }: {
                     <a href={`#team/${p.id}`}>
                       <Avatar p={p as PersonFile} />
                       <span className="who"><b>{p.name}</b><small>{p.roles.map((r) => roleName(r.roleId)).join(", ")}</small></span>
-                      <Pay p={p} />
+                      {access.can("seePay") ? <Pay p={p} /> : <span />}
                       <span className="week" role="img" aria-label={`Works ${p.availableDays.map((d) => DAY[d]).join(", ")}`}>{DAY.map((d, i) => <i key={d} className={p.availableDays.includes(i as Weekday) ? "on" : ""}>{d[0]}</i>)}</span>
                       <span className={`load ${m?.overtime ? "warn" : ""}`}><b>{hrs(m?.worked ?? 0)}</b> of {p.maxWeeklyHours} hours</span>
                       <Icon name="right" />
@@ -90,7 +94,7 @@ export function Team({ staff, view, draft, setDraft, save, loadSample }: {
           )}
         </div>
         <aside className="side">
-          {draft ? <PersonForm key={draft.id ?? "new"} draft={draft} setDraft={setDraft} staff={staff} save={save} house={view.ctx.location} /> : (
+          {draft && mayEdit ? <PersonForm key={draft.id ?? "new"} draft={draft} setDraft={setDraft} staff={staff} save={save} house={view.ctx.location} /> : (
             <section className="thinking"><h2>How this is used</h2><p className="note">The schedule offers only people trained for the position. It ranks whoever is free with the fewest hours first and warns before anyone goes into overtime.</p></section>
           )}
         </aside>
@@ -105,18 +109,22 @@ export function PersonForm({ draft: d, setDraft, staff, save, house }: { house: 
   const [tried, setTried] = useState(false);
   const existing = staff.find((p) => p.id === d.id);
   const roleIds = Object.keys(d.roles);
+  const access = useAccess();
+  const level = levelOf((existing ?? { roles: [] }) as unknown as PersonFile, roleIds.map((id) => d.names?.[id] ?? roleName(id)));
+  /** They may edit this person, but not what they are paid. */
+  const locked = !access.canSetPay(level);
   const max = Number(d.max);
   const floor = minimumWageFor(JURISDICTIONS[house.jurisdiction], house.minimumWageCents);
   const problems = [
     !d.name.trim() && "Add a name.",
     !roleIds.length && "Pick a position.",
-    roleIds.some((r) => !(Number(d.roles[r]) > 0)) && "Add what they're paid an hour.",
+    !locked && roleIds.some((r) => !(Number(d.roles[r]) > 0)) && "Add what they're paid an hour.",
     roleIds.some((r) => d.tips[r] === undefined) && "Say if they're tipped.",
     !d.days.length && "Pick at least one day.",
     d.wants.trim() !== "" && !(Number(d.wants) > 0 && Number(d.wants) <= 80) && "Hours wanted should be between 1 and 80.",
     !(max > 0 && max <= 80) && "Hours a week should be between 1 and 80.",
   ].filter(Boolean);
-  const low = roleIds.some((r) => Number(d.roles[r]) > 0 && Number(d.roles[r]) * 100 < floor);
+  const low = !locked && roleIds.some((r) => Number(d.roles[r]) > 0 && Number(d.roles[r]) * 100 < floor);
   const credit = !!JURISDICTIONS[house.jurisdiction].tipCredit && roleIds.every((r) => Number(d.roles[r]) * 100 >= floor || d.tips[r]);
   const [more, setMore] = useState(false);
   /** The position being named by hand: an id already held, "" for a new line, or null for none. */
@@ -135,6 +143,7 @@ export function PersonForm({ draft: d, setDraft, staff, save, house }: { house: 
   };
   const pick = (from: string | null, to: string) => (to === OWN ? setNaming(from ?? "") : hold(from, to));
 
+  const kept = (id: string) => { const held = existing?.roles.find((r) => r.roleId === id); return held ? rateOf(held) : 0; };
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setTried(true);
@@ -142,7 +151,7 @@ export function PersonForm({ draft: d, setDraft, staff, save, house }: { house: 
     const file: PersonFile = {
       ...existing,
       id: d.id ?? newId(), name: d.name.trim(), active: true, maxWeeklyHours: max,
-      roles: roleIds.map((id) => ({ roleId: id, rateCents: Math.round(Number(d.roles[id]) * 100), tipped: d.tips[id]! })),
+      roles: roleIds.map((id) => ({ roleId: id, rateCents: locked ? kept(id) : Math.round(Number(d.roles[id]) * 100), tipped: d.tips[id]! })),
       availableDays: [...d.days].sort(),
       phone: d.phone.trim(), email: d.email.trim(), started: d.started, emergency: d.emergency.trim(), notes: d.notes.trim(),
     };
@@ -172,12 +181,13 @@ export function PersonForm({ draft: d, setDraft, staff, save, house }: { house: 
                     <optgroup label="More">{moreSuggestions().filter((x) => !(x.id in d.roles)).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</optgroup>
                   </select>
                 )}
-                {id && naming !== id && <span className="money">$<input inputMode="decimal" placeholder="0" aria-label={`${nameOf(id)} hourly rate`} aria-invalid={tried && !(Number(d.roles[id]) > 0)} value={d.roles[id]} onChange={(e) => setDraft({ ...d, roles: { ...d.roles, [id]: e.target.value } })} />an hour</span>}
+                {id && naming !== id && !locked && <span className="money">$<input inputMode="decimal" placeholder="0" aria-label={`${nameOf(id)} hourly rate`} aria-invalid={tried && !(Number(d.roles[id]) > 0)} value={d.roles[id]} onChange={(e) => setDraft({ ...d, roles: { ...d.roles, [id]: e.target.value } })} />an hour</span>}
                 {roleIds.length > 1 && id && <button type="button" className="round" aria-label={`Remove ${nameOf(id)}`} onClick={() => { const { [id]: _off, ...roles } = d.roles; setDraft({ ...d, roles }); }}><Icon name="close" /></button>}
               </div>
               {id && <div className="held-tip"><span>{d.name.trim() ? `Is ${d.name.trim().split(" ")[0]} tipped?` : "Are they tipped?"}</span><TipPick name={nameOf(id)} value={d.tips[id] ?? null} onChange={(t) => setDraft({ ...d, tips: { ...d.tips, [id]: t } })} /></div>}
             </div>
           ))}
+          {locked && roleIds.length > 0 && <p className="note">Pay is set by {whoSetsPay(access.rules, level)}.</p>}
           {roleIds.length > 0 && !more && <button type="button" className="link" onClick={() => setMore(true)}>Add another position</button>}
         </fieldset>
         <fieldset><legend>Days they can work</legend>

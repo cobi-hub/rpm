@@ -127,3 +127,14 @@ Cobi asked for the original wireframes to be pulled in. These were missing or cu
 - "Fill with no overtime" and the suggested person never create one of these.
 - Short rest is under 10 hours, my suggestion. Cobi hasn't picked a number. Whether New York requires a day off each week is open for Carolyn.
 - Cobi: a punch that runs until the clock resets is someone who forgot to clock out. It is treated as a missed clock-out, and only the scheduled hours count until it is fixed. The sample clock resets at 4 am, and anything over 14 hours is treated the same way.
+
+## Who can see what (Dec 28, 2026)
+
+- Cobi: five levels to start, owner, HR, general manager, manager and employee, easy to change later. What each can do is tick boxes, because some owners are more hands-on than others. All of it is in `apps/web/src/access.ts`.
+- Cobi: the general manager handles payroll problems and raises. The general manager's own pay goes to HR or an owner. At Cobi's restaurants only the owner can change it, which is the starting answer.
+- Nobody below an owner can change pay at their own level, which covers their own. No tick box turns that on.
+- Being allowed to do something and getting it in the inbox are separate ticks. An owner can keep the power to give a raise without being asked about every one.
+- My starting answers, not Cobi's: a manager builds the schedule and writes people up but doesn't see pay. HR cases go to HR and the owner.
+- "See the app as" shows any level. It is a view, not a lock. Real locks need sign-ins and our own server, because the artifact's database only knows its owner and editors and can't hide one person's pay from another.
+- Cobi: guest ratings come from Resy and Bilt.
+- Cobi: staff clock in on a shared iPad at the restaurant, never on a phone. A restaurant that clocks in on its POS can keep doing that and RPM reads the hours. The staff app has no clock-in button.
