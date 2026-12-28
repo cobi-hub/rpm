@@ -70,9 +70,9 @@ export function useAssistant(claude: Claude | null, actions: Actions): Assistant
   const openWriteup = (name: string, people: StaffMember[], rest: Partial<WriteupDraft>): string => {
     const one = people.length === 1 ? people[0]! : null;
     now.current.openWriteup({ ...rest, name: one?.name ?? name, personId: one?.id ?? null });
-    if (one) return `Here's a write-up for ${one.name}. Check it, then save.`;
+    if (one) return `Here's a write-up for ${one.name}. Check it, then you both sign.`;
     if (people.length > 1) return `You have ${people.length} people called ${name}: ${people.map((p) => p.name).join(", ")}. Pick which one.`;
-    return name ? `${name} isn't on your team list, so I put the name in for you.` : "Who is it for? Pick a name and say what happened.";
+    return name ? `${name} isn't on your team list. Pick who it's for, or add them to the team first.` : "Who is it for? Pick a name and say what happened.";
   };
 
   const ask = (said: string) => {

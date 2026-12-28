@@ -44,3 +44,11 @@
 - Openers and closers are part of the schedule, not the budget. An opener or closer works the usual hours an hour earlier or later, or copies the times already used that week.
 - A budget headcount far above the rest of its row (more than double, and at least 4 more) flashes red and asks before it saves (`odd.ts`).
 - "Duplicate last week" sits beside "Fill with no overtime" on the schedule. It replaces any names already in the week and can be undone. Also on Home and by voice.
+
+## Write-ups (Cobi, Dec 27 voice call)
+
+- The person comes from a drop-down of the team. Reasons come from a fixed list and nobody can write their own.
+- The reasons are a placeholder. Jen still has to say which are acceptable in each state, and whether both signatures are required. `reasonsFor(place)` is where each state's list goes.
+- The manager signs, then the employee. If the employee won't sign, a witness is recorded. Editing clears the signatures. Backup can still be added after signing, marked with when.
+- Backup is photos, PDFs, MP4 videos and links. Files are stored with the app, not in the database.
+- Cameras are a dummy until there is an API or partner. The camera layout and stills in `cameras.ts` and `CameraStill.tsx` are made up and always marked as samples. The likely cameras come from the person's shift that day, or their usual position.

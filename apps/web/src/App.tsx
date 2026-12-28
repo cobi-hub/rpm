@@ -9,7 +9,7 @@ import { ImportTeam } from "./Import.js";
 import { asLogo, type Logo } from "./logo.js";
 import { SCREENS, type Screen } from "./intents.js";
 import {
-  EMPTY_WEEK, HOUSE_ID, PLAN_NAMES, WORKBOOK, carryOver, dayDate, hrs, houseFor, localToday, nextMonday, planPath, roleName, usd, viewWeek, weekPath,
+  EMPTY_WEEK, HOUSE_ID, PLAN_NAMES, WORKBOOK, carryOver, dayDate, hrs, houseFor, localToday, mondayOf, nextMonday, planPath, roleName, usd, viewWeek, weekPath,
   type Company, type PlanId, type Setup, type Week,
 } from "./model.js";
 import { SAMPLE_TEAM } from "./sample.js";
@@ -23,7 +23,7 @@ import { NO_SALES, project, type Sales } from "./sales.js";
 import { Opening } from "./Opening.js";
 import { Icon, Panel } from "./ui.js";
 import { CompanyForm, companyDraft, type CompanyDraft } from "./Welcome.js";
-import { Writeups, blankWriteup, type Writeup, type WriteupDraft } from "./Writeups.js";
+import { Writeups, blankWriteup, waiting, stateOf, type Writeup, type WriteupDraft } from "./Writeups.js";
 
 const COLLECTIONS = ["setup", "company", "people", "plans", "weeks", "writeups"] as const;
 const TABS = [
@@ -244,7 +244,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
       `Openers and closers this week: ${week.shifts.filter((s) => s.part).map((s) => `${people.find((p) => p.id === s.employeeId)?.name ?? "someone who left"} ${s.part === "open" ? "opens" : "closes"} ${dayDate(s.start.slice(0, 10) as LocalDate)}`).join(", ") || "none marked"}.`,
       `Overtime: ${[...view.overtimeIds].map((id) => `${people.find((p) => p.id === id)?.name} ${hrs(view.minutes.get(id)!.overtime)}h`).join(", ") || "none"}.`,
       `Open shifts: ${Object.entries(view.open.reduce<Record<string, number>>((m, o) => { const k = `${roleName(o.roleId)} on ${dayDate(o.start.slice(0, 10) as LocalDate)}`; m[k] = (m[k] ?? 0) + 1; return m; }, {})).map(([k, n]) => `${n} ${k}`).join(", ") || "none"}.`,
-      `Write-ups: ${writeups.slice(0, 20).map((w) => `${w.name} ${w.date} ${w.reason}`).join("; ") || "none"}.`,
+      `Write-ups: ${writeups.slice(0, 20).map((w) => `${w.name} ${w.date} ${w.reason}, ${stateOf(w).toLowerCase()}`).join("; ") || "none"}.`,
     ];
     return lines.join("\n");
   };
@@ -331,7 +331,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
       ) : tab === "home" ? (
         <Home
           it={it} view={view} people={people.length} nextWeek={ui.weekStart}
-          writeups={{ total: writeups.length, waiting: writeups.filter((w) => !w.given).length }}
+          writeups={{ total: writeups.length, waiting: writeups.filter(waiting).length }}
           fillWeek={() => { go("schedule"); fill(); }}
           canCopy={week.status !== "set" && lastWeek.shifts.length > 0}
           copyWeek={() => { go("schedule"); duplicate(); }}
@@ -341,8 +341,8 @@ export function App({ saved }: { saved: Partial<UiState> }) {
         />
       ) : tab === "writeups" ? (
         <Writeups
-          staff={staff} all={writeups} draft={ui.writeup} setDraft={(writeup) => patch({ writeup })} claude={claude} restaurant={setup.restaurant}
-          save={(w) => { commit(`Write-up for ${w.name} saved`, [{ path: `writeups/${w.id}`, data: w }]); patch({ writeup: null }); }}
+          staff={staff} all={writeups} draft={ui.writeup} setDraft={(writeup) => patch({ writeup })} claude={claude} restaurant={setup.restaurant} place={setup.place} shiftsOn={(d) => weekOf(mondayOf(d)).shifts}
+          save={(w, label, writeup) => { commit(label, [{ path: `writeups/${w.id}`, data: w }]); patch({ writeup }); }}
           remove={(w) => { commit("Write-up deleted", [{ path: `writeups/${w.id}`, data: null }]); patch({ writeup: null }); }}
           say={(text) => setToast({ text, undoable: false })}
         />

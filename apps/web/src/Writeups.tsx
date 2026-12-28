@@ -1,56 +1,82 @@
-import { useState } from "react";
-import type { LocalDate, StaffMember } from "@rpm/core";
+import { useRef, useState } from "react";
+import type { AssignedShift, LocalDate, StaffMember } from "@rpm/core";
 import { newId } from "./App.js";
+import type { Backup, CameraNote } from "./backup.js";
+import { BackupBox } from "./BackupBox.js";
+import { whereabouts, type Whereabouts } from "./cameras.js";
+import { Signed, SignPad } from "./Sign.js";
+import { signedAt, type Signature } from "./signature.js";
 import { whyNot, type Claude } from "./claude.js";
-import { dayDate, localToday, shortDate } from "./model.js";
+import { dayDate, localToday, shortDate, type PlaceId } from "./model.js";
 import { Icon } from "./ui.js";
 
-export const REASONS = ["Late or left early", "No-show", "Guest service", "Policy or uniform", "Conduct", "Cash handling", "Other"] as const;
+/**
+ * PLACEHOLDER, not legally reviewed. Jen (HR) has to confirm which reasons are acceptable in each state.
+ * Once she does, give each place its own list here and the form follows.
+ */
+export const REASONS = ["Late or left early", "No-show", "Guest service", "Policy or uniform", "Conduct", "Cash handling"] as const;
+export const reasonsFor = (_place: PlaceId): readonly string[] => REASONS;
 
 export interface Writeup {
   id: string;
-  /** null for someone who isn't on the team list, such as kitchen staff. */
+  /** null only on older write-ups for someone who wasn't on the team list. */
   personId: string | null;
   name: string;
   date: LocalDate;
   reason: string;
   what: string;
   expect: string;
-  given: boolean;
+  /** Older write-ups only: ticked as talked through, before signatures. */
+  given?: boolean;
+  backup?: Backup[];
+  camera?: CameraNote;
+  manager?: Signature;
+  employee?: Signature;
+  refused?: { witness: string; at: string };
 }
-export type WriteupDraft = Omit<Writeup, "id"> & { id: string | null };
-export const blankWriteup = (p: Partial<WriteupDraft> = {}): WriteupDraft => ({ id: null, personId: null, name: "", date: localToday(), reason: "", what: "", expect: "", given: false, ...p });
+export type WriteupDraft = Omit<Writeup, "id"> & { id: string | null; step?: "edit" | "sign" };
+/** Still needs someone to sign. */
+export const waiting = (w: Writeup) => !w.employee && !w.refused && !w.given;
+export const stateOf = (w: Writeup) => (w.employee ? "Signed by both" : w.refused ? "Refused to sign" : w.given ? "Discussed" : w.manager ? "Needs employee signature" : "Not signed yet");
+export const blankWriteup = (p: Partial<WriteupDraft> = {}): WriteupDraft => ({ id: null, personId: null, name: "", date: localToday(), reason: "", what: "", expect: "", ...p });
 
 const count = (n: number) => (n === 1 ? "1 write-up" : `${n} write-ups`);
 
-export function writeupText(w: Writeup | WriteupDraft, restaurant: string): string {
-  return [`${restaurant}\nEmployee write-up`, `Employee: ${w.name}\nDate: ${dayDate(w.date)}\nReason: ${w.reason || "Not set"}`, `What happened\n${w.what}`, w.expect && `What needs to change\n${w.expect}`, "Employee signature: ____________________\nManager signature: ____________________"].filter(Boolean).join("\n\n");
+export function writeupText(w: Writeup, restaurant: string): string {
+  const line = "____________________";
+  const sig = (x: Signature | undefined) => (x ? `${x.name}, signed ${signedAt(x.at)}` : line);
+  return [`${restaurant}\nEmployee write-up`, `Employee: ${w.name}\nDate: ${dayDate(w.date)}\nReason: ${w.reason || "Not set"}`, `What happened\n${w.what}`, w.expect && `What needs to change\n${w.expect}`,
+    w.backup?.length && `Backup\n${w.backup.map((b) => (b.kind === "link" ? b.url : b.kind === "sample" ? `${b.name} (sample, not real footage)` : b.name)).join("\n")}`,
+    `Manager signature: ${sig(w.manager)}`, w.refused ? `Employee refused to sign, ${signedAt(w.refused.at)}. Witness: ${w.refused.witness}` : `Employee signature: ${sig(w.employee)}`].filter(Boolean).join("\n\n");
 }
 
-export function Writeups({ staff, all, draft, setDraft, claude, restaurant, save, remove, say }: {
-  staff: StaffMember[]; all: Writeup[]; draft: WriteupDraft | null; setDraft: (d: WriteupDraft | null) => void; claude: Claude | null;
-  restaurant: string; save: (w: Writeup) => void; remove: (w: Writeup) => void; say: (t: string) => void;
+export function Writeups({ staff, all, draft, setDraft, claude, restaurant, place, shiftsOn, save, remove, say }: {
+  staff: StaffMember[]; all: Writeup[]; place: PlaceId; shiftsOn: (d: LocalDate) => readonly AssignedShift[]; draft: WriteupDraft | null; setDraft: (d: WriteupDraft | null) => void; claude: Claude | null;
+  restaurant: string; save: (w: Writeup, label: string, next: WriteupDraft | null) => void; remove: (w: Writeup) => void; say: (t: string) => void;
 }) {
+  const existing = all.find((w) => w.id === draft?.id);
+  const signing = !!draft && (draft.step === "sign" || (draft.step !== "edit" && !!(existing?.manager || existing?.given)));
   return (
     <>
       <section className="hero slim">
         <div className="wrap narrow hero-row">
           <div>
             <h1>{draft ? (draft.name ? `Write up ${draft.name}` : "Write someone up") : "Write-ups"}</h1>
-            <p>{draft ? "Stick to what you saw and when. You can edit it later." : "Everything on record, newest first."}</p>
+            <p>{signing ? "Read it together, then you both sign." : draft ? "Stick to what you saw and when." : "Everything on record, newest first."}</p>
           </div>
           {!draft && <button className="primary light" onClick={() => setDraft(blankWriteup())}><Icon name="plus" />New write-up</button>}
         </div>
       </section>
       <main className="wrap narrow">
-        {draft ? <Form key={draft.id ?? "new"} d={draft} set={setDraft} {...{ staff, all, claude, restaurant, save, remove, say }} /> : !all.length ? (
+        {draft && signing ? <Signing w={existing ?? asRecord(draft)} last={all.find((w) => w.manager)?.manager?.name ?? ""} set={setDraft} {...{ existing, restaurant, save, remove, say }} />
+          : draft ? <Form d={draft} set={setDraft} {...{ staff, all, claude, place, shiftsOn, save, remove }} /> : !all.length ? (
           <div className="card empty"><b>No write-ups yet.</b><p>Say “I need to write up” and a name, from any screen.</p></div>
         ) : (
           <ul className="card roster">
             {all.map((w) => (
               <li key={w.id}><button onClick={() => setDraft(w)}>
                 <span className="who"><b>{w.name}</b><small>{shortDate(w.date)} · {w.reason || "No reason set"}</small></span>
-                <span className={`state ${w.given ? "ok" : "warn"}`}>{w.given ? "Discussed" : "Not discussed yet"}</span>
+                <span className={`state ${waiting(w) ? "warn" : "ok"}`}>{stateOf(w)}</span>
               </button></li>
             ))}
           </ul>
@@ -60,16 +86,78 @@ export function Writeups({ staff, all, draft, setDraft, claude, restaurant, save
   );
 }
 
-function Form({ d, set, staff, all, claude, restaurant, save, remove, say }: {
+/** What goes on record from the form. Changing the words means signing again, so no signatures come along. */
+/** An area nobody picked is filled in from where the person was working. */
+const settle = (d: WriteupDraft, at: Whereabouts): WriteupDraft => (d.camera && !d.camera.where ? { ...d, camera: { ...d.camera, where: at.area } } : d);
+const asRecord = (d: WriteupDraft): Writeup => ({ id: d.id ?? newId(), personId: d.personId, name: d.name.trim(), date: d.date, reason: d.reason, what: d.what.trim(), expect: d.expect.trim(), ...(d.backup?.length ? { backup: d.backup } : {}), ...(d.camera ? { camera: d.camera } : {}) });
+
+function Signing({ w, existing, last, restaurant, set, save, remove, say }: {
+  w: Writeup; existing: Writeup | undefined; /** Whoever signed last as manager, to save typing. */ last: string; restaurant: string;
+  set: (d: WriteupDraft | null) => void; save: (w: Writeup, label: string, next: WriteupDraft | null) => void; remove: (w: Writeup) => void; say: (t: string) => void;
+}) {
+  const [manager, setManager] = useState(last);
+  const [refusing, setRefusing] = useState(false);
+  const [witness, setWitness] = useState("");
+  const keep = (next: Writeup, label: string) => { save(next, label, { ...next, step: "sign" }); scrollTo(0, 0); };
+  return (
+    <div className="company">
+      <dl className="facts">
+        <div><dt>Employee</dt><dd>{w.name}</dd></div>
+        <div><dt>Date</dt><dd>{dayDate(w.date)}</dd></div>
+        <div><dt>Reason</dt><dd>{w.reason || "Not set"}</dd></div>
+      </dl>
+      <section><h2>What happened</h2><p className="prose">{w.what}</p></section>
+      {w.expect && <section><h2>What needs to change</h2><p className="prose">{w.expect}</p></section>}
+      {(existing || w.backup || w.camera) && <section><h2>Backup</h2><BackupBox list={w.backup ?? []} camera={w.camera} date={w.date} signed={w.manager?.at ?? (w.given ? "0" : undefined)} onList={(backup, label) => {
+        if (existing) save({ ...w, backup }, label, { ...w, backup, step: "sign" });
+        else set({ ...w, backup, step: "sign" });
+      }} /></section>}
+      {(w.manager || w.employee || w.refused) && <div className="pair">
+        {w.manager && <Signed s={w.manager} label="Manager" />}
+        {w.employee && <Signed s={w.employee} label="Employee" />}
+        {w.refused && <div className="signed"><span>Employee</span><em>Refused to sign</em><b>Witness: {w.refused.witness}</b><small>Recorded {signedAt(w.refused.at)}</small></div>}
+      </div>}
+      {w.given && !w.manager ? <p className="note">Marked as discussed, before signatures were added.</p>
+        : !w.manager ? <SignPad key="m" title="Manager signs first" note="Your signature says this is what happened." name={manager} setName={setManager} onSign={(manager) => keep({ ...w, manager }, "Manager signed")} />
+        : waiting(w) && (refusing ? (
+          <section className="signer">
+            <h2>{w.name} won't sign</h2>
+            <p className="note">Someone else who was there should be named as a witness.</p>
+            <label className="field">Witness<input autoComplete="off" value={witness} onChange={(e) => setWitness(e.target.value)} /></label>
+            <div className="row"><button className="secondary" onClick={() => setRefusing(false)}>Back</button><button className="primary" disabled={!witness.trim()} onClick={() => keep({ ...w, refused: { witness: witness.trim(), at: new Date().toISOString() } }, "Refusal recorded")}>Record it</button></div>
+          </section>
+        ) : <>
+          <SignPad key="e" title={`Now ${w.name} signs`} note={`Hand it over. Signing says ${w.name} has read this, not that they agree with it.`} name={w.name} onSign={(employee) => keep({ ...w, employee }, `${w.name} signed`)} />
+          <button className="link" onClick={() => setRefusing(true)}>{w.name} won't sign</button>
+        </>)}
+      {existing && w.personId && <a className="link" href={`#team/${w.personId}`}>Saved in {w.name}'s file</a>}
+      <div className="row">
+        {existing && <button className="danger" onClick={() => remove(existing)}>Delete</button>}
+        {waiting(w) && <button className="secondary" onClick={() => set({ ...w, step: "edit" })}>{w.manager ? "Edit and sign again" : "Edit"}</button>}
+        {existing && <button className="secondary" onClick={() => navigator.clipboard.writeText(writeupText(w, restaurant)).then(() => say("Copied"), () => say("This browser blocked copying"))}>Copy</button>}
+        {existing && <button className={waiting(w) ? "secondary" : "primary"} onClick={() => set(null)}>{waiting(w) ? "Finish later" : "Done"}</button>}
+      </div>
+    </div>
+  );
+}
+
+function Form({ d, set, staff, all, claude, place, shiftsOn, save, remove }: {
   d: WriteupDraft; set: (d: WriteupDraft | null) => void; staff: StaffMember[]; all: Writeup[]; claude: Claude | null;
-  restaurant: string; save: (w: Writeup) => void; remove: (w: Writeup) => void; say: (t: string) => void;
+  place: PlaceId; shiftsOn: (d: LocalDate) => readonly AssignedShift[]; save: (w: Writeup, label: string, next: WriteupDraft | null) => void; remove: (w: Writeup) => void;
 }) {
   const [tried, setTried] = useState(false);
   const [polish, setPolish] = useState<{ busy: boolean; before: string | null; problem: string | null }>({ busy: false, before: null, problem: null });
   const team = staff.filter((p) => p.active);
   const earlier = all.filter((w) => w.id !== d.id && (d.personId ? w.personId === d.personId : !!d.name && w.name.toLowerCase() === d.name.toLowerCase()));
   const existing = all.find((w) => w.id === d.id);
-  const ok = !!d.name.trim() && !!d.what.trim() && !!d.date;
+  // A file can finish saving after more has been typed, so it joins whatever the form holds by then.
+  const latest = useRef<(b: Backup[]) => void>(() => {});
+  latest.current = (backup) => set({ ...d, backup });
+  const reasons = reasonsFor(place);
+  const at = whereabouts(d.name || "They", d.date, staff.find((p) => p.id === d.personId)?.roles[0]?.roleId, d.date ? shiftsOn(d.date) : [], d.personId);
+  const someone = !!d.personId || (!!existing && !existing.personId && !!d.name);
+  const known = team.some((p) => p.id === d.personId);
+  const ok = someone && reasons.includes(d.reason) && !!d.what.trim() && !!d.date;
 
   const tidyUp = async () => {
     if (!claude) return;
@@ -92,22 +180,30 @@ function Form({ d, set, staff, all, claude, restaurant, save, remove, say }: {
       e.preventDefault();
       setTried(true);
       if (!ok) return;
-      save({ ...d, id: d.id ?? newId(), name: d.name.trim(), what: d.what.trim(), expect: d.expect.trim() });
+      set({ ...asRecord(settle(d, at)), step: "sign" });
+      scrollTo(0, 0);
     }}>
       <div className="pair">
         <label className="field">Who
-          <input id="w-who" list="w-team" autoComplete="off" placeholder="Name" value={d.name} onChange={(e) => {
-            const p = team.filter((x) => x.name.toLowerCase() === e.target.value.trim().toLowerCase());
-            set({ ...d, name: e.target.value, personId: p.length === 1 ? p[0]!.id : null });
-          }} />
-          <datalist id="w-team">{team.map((p) => <option key={p.id} value={p.name} />)}</datalist>
-          {tried && !d.name.trim() && <small className="bad">Add a name.</small>}
+          <select id="w-who" value={d.personId ?? ""} aria-invalid={tried && !someone} onChange={(e) => {
+            const p = team.find((x) => x.id === e.target.value);
+            if (p) set({ ...d, name: p.name, personId: p.id });
+          }}>
+            <option value="" disabled>{existing && someone && !d.personId ? d.name : "Choose a person"}</option>
+            {d.personId && !known && <option value={d.personId}>{d.name}</option>}
+            {team.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+          {!someone && d.name && <small className="warn">{team.some((p) => p.name.toLowerCase().includes(d.name.toLowerCase())) ? `More than one person matches ${d.name}. Pick one.` : `${d.name} isn't on your team list. Pick someone, or add them in Team first.`}</small>}
+          {!team.length && <small className="warn">Nobody is on your team yet. Add them in Team first.</small>}
+          {tried && !someone && !d.name && team.length > 0 && <small className="bad">Choose who it's for.</small>}
         </label>
         <label className="field">When it happened<input id="w-date" type="date" value={d.date} max={localToday()} onChange={(e) => e.target.value && set({ ...d, date: e.target.value as LocalDate })} /></label>
       </div>
       {earlier.length > 0 && <p className="note warn">{d.name} already has {count(earlier.length)}. The last was {shortDate(earlier[0]!.date)}{earlier[0]!.reason && `, for “${earlier[0]!.reason.toLowerCase()}”`}.</p>}
       <fieldset><legend>Reason</legend>
-        <div className="reasons">{REASONS.map((r) => <button type="button" key={r} aria-pressed={d.reason === r} onClick={() => set({ ...d, reason: d.reason === r ? "" : r })}>{r}</button>)}</div>
+        <div className="reasons">{reasons.map((r) => <button type="button" key={r} aria-pressed={d.reason === r} onClick={() => set({ ...d, reason: r })}>{r}</button>)}</div>
+        {tried && !reasons.includes(d.reason) && <small className="bad">Choose a reason.</small>}
+        <p className="note">Draft list. To do: ask Jen which reasons are acceptable in each state.</p>
       </fieldset>
       <label className="field">What happened
         <textarea id="w-what" rows={5} value={d.what} onChange={(e) => set({ ...d, what: e.target.value })} />
@@ -123,12 +219,15 @@ function Form({ d, set, staff, all, claude, restaurant, save, remove, say }: {
       <label className="field"><span>What needs to change <small>optional</small></span>
         <textarea id="w-expect" rows={3} value={d.expect} onChange={(e) => set({ ...d, expect: e.target.value })} />
       </label>
-      <label className="tick"><input type="checkbox" checked={d.given} onChange={() => set({ ...d, given: !d.given })} />I've talked this through with {d.name || "them"}</label>
+      <fieldset><legend>Is there backup?</legend>
+        <BackupBox list={d.backup ?? []} camera={settle(d, at).camera} date={d.date} because={d.camera?.where && d.camera.where !== at.area ? "" : at.because} signed={undefined} onList={(backup) => latest.current(backup)}
+          onCamera={(camera) => { const { camera: _old, ...rest } = d; set(camera ? { ...rest, camera } : rest); }} />
+      </fieldset>
       <div className="row">
         {existing && <button type="button" className="danger" onClick={() => remove(existing)}>Delete</button>}
         <button type="button" className="secondary" onClick={() => set(null)}>Cancel</button>
-        {existing && <button type="button" className="secondary" onClick={() => navigator.clipboard.writeText(writeupText(d, restaurant)).then(() => say("Copied, with signature lines"), () => say("This browser blocked copying"))}>Copy</button>}
-        <button className="primary" type="submit">Save write-up</button>
+        {someone && !existing?.manager && <button type="button" className="secondary" onClick={() => save(asRecord(settle(d, at)), `Draft for ${d.name} saved`, null)}>Save draft</button>}
+        <button className="primary" type="submit">Continue to sign</button>
       </div>
     </form>
   );

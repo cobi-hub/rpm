@@ -16,7 +16,7 @@ export function Home({ it, view, people, writeups, canCopy, copyWeek, fillWeek, 
   const tiles: { title: string; sub: string; href: string; warn?: boolean }[] = [
     { title: "Schedule your team", sub: schedule, href: "#schedule", warn: people > 0 && view.week.status !== "set" },
     { title: "Manage your team", sub: people ? (people === 1 ? "1 person" : `${people} people`) : "Nobody added yet", href: "#team", warn: !people },
-    { title: "Write-ups", sub: writeups.waiting ? `${writeups.waiting} not discussed yet` : writeups.total ? `${writeups.total} on record` : "None on record", href: "#writeups", warn: writeups.waiting > 0 },
+    { title: "Write-ups", sub: writeups.waiting ? `${writeups.waiting} waiting for a signature` : writeups.total ? `${writeups.total} on record` : "None on record", href: "#writeups", warn: writeups.waiting > 0 },
     { title: view.noBudget ? "Create a budget" : "Manage your budget", sub: view.noBudget ? "How many people each day needs" : `${usd(view.budgetCents)} a week`, href: "#budget" },
   ];
   return (

@@ -101,7 +101,7 @@ export function Panel({ title, sub, onClose, children, foot }: { title: string; 
             <h2>{title}</h2>
             {sub && <p>{sub}</p>}
           </div>
-          <button className="round" onClick={onClose} aria-label="Close"><Icon name="close" /></button>
+          <button type="button" className="round" onClick={onClose} aria-label="Close"><Icon name="close" /></button>
         </div>
         <div className="panel-body">{children}</div>
         {foot && <div className="panel-foot">{foot}</div>}

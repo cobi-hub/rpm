@@ -7,7 +7,7 @@ import { facePosition } from "./faces.js";
 import { isPhoto, readPhoto } from "./photo.js";
 import { money, rateOf, tippedAs } from "./Team.js";
 import { Icon, Panel } from "./ui.js";
-import type { Writeup } from "./Writeups.js";
+import { stateOf, waiting as unsigned, type Writeup } from "./Writeups.js";
 
 export type RecordKind = "pay" | "attendance" | "document" | "certification" | "review" | "commendation" | "equipment";
 export interface FileRecord {
@@ -79,8 +79,8 @@ export function needs(p: PersonFile, scheduled: number, weekBuilt: boolean, writ
     if (r.kind === "document" && r.status === "Missing") out.push(`${r.what} is missing.`);
   }
   if (p.wants && weekBuilt && scheduled < p.wants * 60) out.push(`Asked for ${p.wants} hours and has ${hrs(scheduled)} this week.`);
-  const waiting = writeups.filter((w) => !w.given).length;
-  if (waiting) out.push(waiting === 1 ? "One write-up hasn't been discussed yet." : `${waiting} write-ups haven't been discussed yet.`);
+  const waiting = writeups.filter(unsigned).length;
+  if (waiting) out.push(waiting === 1 ? "One write-up still needs a signature." : `${waiting} write-ups still need a signature.`);
   return out;
 }
 
@@ -182,7 +182,7 @@ export function Person({ p, view, writeups, edit, save, writeUp, openWriteup }: 
           <TimeOff p={p} save={save} />
           <section>
             <h2>Write-ups</h2>
-            {writeups.length ? <ul className="lines">{writeups.map((w) => <li key={w.id}><button onClick={() => openWriteup(w)}><b>{w.reason || "Write-up"}</b><small className={w.given ? "" : "warn"}>{long(w.date)}, {w.given ? "discussed" : "not discussed yet"}</small></button></li>)}</ul> : <p className="note">None on record.</p>}
+            {writeups.length ? <ul className="lines">{writeups.map((w) => <li key={w.id}><button onClick={() => openWriteup(w)}><b>{w.reason || "Write-up"}</b><small className={unsigned(w) ? "warn" : ""}>{long(w.date)}, {stateOf(w).toLowerCase()}</small></button></li>)}</ul> : <p className="note">None on record.</p>}
             <button className="link" onClick={writeUp}>Write up</button>
           </section>
           {SECTIONS.map((s) => (
