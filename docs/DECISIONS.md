@@ -167,3 +167,14 @@ From Cobi on a call unless marked as ours.
 - Suggested changes live on Schedule, as Cobi asked, not on Budget. They show when the week is over the target, or projected 10% or more slower or busier than the last four weeks.
 - Each one changes one position by one person on one day. "Do it" changes that week only (`Week.changes`), never the usual budget. If every spot is taken, the person with the most hours comes off, and the card names them first. "Skip" hides it for the week.
 - Nobody's last person is ever cut, and at most eight show.
+
+## Dashboard, daily log and schedule views (Dec 28)
+
+- **Home** keeps its four buttons. Under them: an outstanding checklist of real open items (each opens where it gets fixed), then the week's weather and what's coming up.
+- **Messages and Alerts** sit at the top right of every management screen with counts. They open the inbox.
+- **Retention** is the share of new hires still here after 30 days, 90 days and a year, by position. People hired too recently to have reached a mark are left out of it. Removing someone now saves their last day, so real numbers can replace the sample.
+- **Timeliness**: late is more than 5 minutes after the start (ours). Mostly tardy is a label for a pattern, never a score. No mood or happiness measure, by Cobi's choice.
+- **Daily log** covers what Kronto's does, in our own layout and words. Figures are samples until the register and time clock are connected. Shift notes ask three things: how was service, did anything break, anything else to log. One set per night, in `logs/<date>`. Something broken stays on the home checklist until it's marked fixed.
+- **Tapping a name** opens a quick card. "See more" opens the full file.
+- **Schedule** switches between shifts by position, people by position, and people by front or back of house.
+- We match what a competitor's page does, never its screen, wording, graphics or code.

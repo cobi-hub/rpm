@@ -4,8 +4,8 @@ import { useAccess } from "./Access.js";
 import { Alert, Icon } from "./ui.js";
 
 const GROUPS = [
-  { name: "Today", links: [["Inbox", "inbox"], ["Tonight", "tonight"], ["Hours and tips", "payday"]] },
-  { name: "People", links: [["Hiring", "hiring"], ["HR cases", "cases"], ["Your staff's app", "staffapp"]] },
+  { name: "Today", links: [["Inbox", "inbox"], ["Tonight", "tonight"], ["Daily log", "log"], ["Hours and tips", "payday"]] },
+  { name: "People", links: [["Retention", "retention"], ["Timeliness", "timeliness"], ["Hiring", "hiring"], ["HR cases", "cases"], ["Your staff's app", "staffapp"]] },
   { name: "Business", links: [["All restaurants", "owner"], ["Company details", "company"], ["House rules", "rules"], ["Who can see what", "access"]] },
 ] as const;
 

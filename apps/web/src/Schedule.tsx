@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { addDays, assign, dateOf, rankCandidates, templateCost, weekdayOf, workedMinutes, type AssignedShift, type Candidate, type LaborTemplate, type LocalDate, type ShiftPart } from "@rpm/core";
+import { addDays, assign, dateOf, rankCandidates, templateCost, weekdayOf, workedMinutes, type AssignedShift, type Candidate, type LaborTemplate, type LocalDate, type ShiftPart, type StaffMember } from "@rpm/core";
 import { newId } from "./App.js";
 import {
   DAY, PART_NAMES, PLAN_NAMES, clock, endOf, fixRoles, localToday, viewWeek, dayDate, hrs, partTimes, roleName, scheduleText, shiftTimes, shortDate, span, usd, watchText,
@@ -28,8 +28,8 @@ interface Props {
   /** There is a second budget to compare with. */
   twoPlans: boolean;
   openCard: (personId: string) => void;
-  by: "position" | "person";
-  setBy: (by: "position" | "person") => void;
+  by: ScheduleBy;
+  setBy: (by: ScheduleBy) => void;
   day: number;
   setDay: (d: number) => void;
   goTo: (weekStart: LocalDate) => void;
@@ -49,6 +49,10 @@ interface Props {
 
 interface Half { /** This week's projected sales, for whoever may see them. */ coming: number; strip: Strip | null; /** What is on screen. */ shown: Focus; /** What this person may change. */ changes: readonly Side[] }
 type Part = Props & Half;
+
+/** Each position's shifts, or each person's week with people listed under their position or their side of the house. */
+export type ScheduleBy = "shifts" | "position" | "side";
+const VIEWS: { id: ScheduleBy; label: string }[] = [{ id: "shifts", label: "Shifts by position" }, { id: "position", label: "People by position" }, { id: "side", label: "People by house" }];
 
 export function Schedule(props: Props) {
   const { view, selection } = props;
@@ -145,7 +149,8 @@ export function Schedule(props: Props) {
           <HouseFilter value={shown} sees={sees} onChange={(f) => { props.select(null); setPicked(f); }} />
           {part && <p className="part-sum"><b>{focusName(shown)}</b>{part.noBudget ? `${usd(part.namedCents)} scheduled` : <>{usd(part.namedCents)} of {usd(part.budgetCents)}<span>{part.week.shifts.length} of {part.slots} filled</span></>}</p>}
           <div className="controls">
-            <Segmented label="View" value={p.by} onChange={p.setBy} options={[{ id: "position", label: "By position" }, { id: "person", label: "By person" }]} />
+            {phone ? <label className="plan"><select aria-label="View" value={p.by} onChange={(e) => p.setBy(e.target.value as ScheduleBy)}>{VIEWS.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}</select></label>
+              : <Segmented<ScheduleBy> label="View" value={p.by} onChange={p.setBy} options={VIEWS} />}
             {p.twoPlans && <label className="plan">
               <span className="wide">Staff to</span>
               <select aria-label="Staff to this plan" value={week.planId} onChange={(e) => p.saveWeek(`Now on the ${PLAN_NAMES[e.target.value as PlanId].toLowerCase()}`, { planId: e.target.value as PlanId })}>
@@ -153,7 +158,7 @@ export function Schedule(props: Props) {
               </select>
             </label>}
           </div>
-          {!rolesOn(shown.side).length && !named ? <div className="card empty"><b>Nobody works {shown.side === "all" ? "here" : SIDE_NAMES[shown.side].toLowerCase()} yet.</b><p>Add {shown.side === "BOH" ? "a cook or a chef" : "someone"} on Team and their position shows up here.</p>{access.can("people") && <a className="secondary" href="#team">Go to Team</a>}</div> : p.by === "person" ? <ByPerson {...p} /> : phone ? <DayView {...p} /> : <Grid {...p} />}
+          {!rolesOn(shown.side).length && !named ? <div className="card empty"><b>Nobody works {shown.side === "all" ? "here" : SIDE_NAMES[shown.side].toLowerCase()} yet.</b><p>Add {shown.side === "BOH" ? "a cook or a chef" : "someone"} on Team and their position shows up here.</p>{access.can("people") && <a className="secondary" href="#team">Go to Team</a>}</div> : p.by !== "shifts" ? <ByPerson {...p} /> : phone ? <DayView {...p} /> : <Grid {...p} />}
         </div>
         <aside className="side">
           {selection?.kind === "set" ? <SetPanel {...p} /> : selection?.kind === "event" ? <EventPanel key={selection.id} {...p} id={selection.id} /> : selection ? <Picker key={selection.kind === "shift" ? selection.id : `${selection.daypartId}${selection.roleId}${selection.event ?? ""}`} {...p} selection={selection} /> : null}
@@ -307,10 +312,17 @@ function DayView(p: Part) {
   );
 }
 
-function ByPerson({ view, selection, select, openCard, shown, strip, changes }: Part) {
+function ByPerson({ view, selection, select, openCard, shown, strip, changes, by }: Part) {
   const seePay = useAccess().can("seePay");
   const people = view.ctx.staff.filter((s) => (s.active || view.minutes.has(s.id)) && (s.roles.some((r) => inFocus(r.roleId, shown)) || view.week.shifts.some((x) => x.employeeId === s.id && inFocus(x.roleId, shown))));
   if (!people.length) return <div className="card empty">Nobody on the team yet.</div>;
+  // Everyone is listed once, under the first of their positions that's on screen.
+  const under = (s: StaffMember) => (s.roles.find((r) => inFocus(r.roleId, shown)) ?? s.roles[0])?.roleId ?? "";
+  const order = rolesOn("all").map((r) => r.id);
+  const sorted = [...people].sort((a, b) => order.indexOf(under(a)) - order.indexOf(under(b)));
+  const key = (s: StaffMember) => (by === "side" ? SIDE_NAMES[sideOf(under(s))] : roleName(under(s)));
+  const groups = [...new Set((by === "side" ? SIDES.map((x) => SIDE_NAMES[x]) : sorted.map(key)))].map((name) => ({ name, list: sorted.filter((s) => key(s) === name) })).filter((g) => g.list.length);
+  const columns = DAY.length + (seePay ? 3 : 2);
   return (
     <div className="card scroll">
       <table className="people">
@@ -319,8 +331,9 @@ function ByPerson({ view, selection, select, openCard, shown, strip, changes }: 
           <EventRow view={view} selection={selection} select={select} changes={changes} after={seePay ? 2 : 1} />
           {strip && <SalesRows strip={strip} after={seePay ? 2 : 1} />}
         </thead>
-        <tbody>
-          {people.map((s) => {
+        {groups.map((g) => <tbody key={g.name}>
+          <tr className="group"><th scope="rowgroup" colSpan={columns}>{g.name} <small>{g.list.length}</small></th></tr>
+          {g.list.map((s) => {
             const m = view.minutes.get(s.id);
             return (
               <tr key={s.id}>
@@ -344,7 +357,7 @@ function ByPerson({ view, selection, select, openCard, shown, strip, changes }: 
               </tr>
             );
           })}
-        </tbody>
+        </tbody>)}
       </table>
     </div>
   );
@@ -611,7 +624,7 @@ function Thinking({ view, previous, duplicate, saveWeek, fill, select, loadSampl
         return (
           <Card key={f.key} tone="warn" tag="Overtime" title={`${f.who}: ${hrs(f.minutes)} hours${seePay ? `, ${usd(f.costCents)}` : ""}`}
             detail={f.move ? `${f.move.to} is free ${dayDate(f.move.date)} and stays under overtime.` : "Nobody trained is free to take a shift."}
-            {...(f.move ? { action: `Give ${dayDate(f.move.date)} to ${f.move.to}`, onClick: () => saveWeek(`${f.move!.to} takes ${f.who}'s ${dayDate(f.move!.date)} shift`, { shifts: shifts.map((s) => (s.id === f.move!.shiftId ? assign(s, f.move!.toId, s.id) : s)) }) } : { action: "See the hours", onClick: () => setBy("person") })}
+            {...(f.move ? { action: `Give ${dayDate(f.move.date)} to ${f.move.to}`, onClick: () => saveWeek(`${f.move!.to} takes ${f.who}'s ${dayDate(f.move!.date)} shift`, { shifts: shifts.map((s) => (s.id === f.move!.shiftId ? assign(s, f.move!.toId, s.id) : s)) }) } : { action: "See the hours", onClick: () => setBy("position") })}
           />
         );
       case "watch": {

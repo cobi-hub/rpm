@@ -1,3 +1,4 @@
+import { arrivals, timing } from "./timeliness.js";
 import { levelsHere, levelName, levelOf, whoSetsPay, type Level } from "./access.js";
 import { useAccess } from "./Access.js";
 import { useState, type ReactNode } from "react";
@@ -36,6 +37,8 @@ export interface PersonFile extends StaffMember {
   phone?: string;
   email?: string;
   started?: LocalDate | "";
+  /** Their last day, saved when they're taken off the team. */
+  left?: LocalDate;
   emergency?: string;
   notes?: string;
   /** Hours a week they asked for. The most they can be given is maxWeeklyHours. */
@@ -109,17 +112,24 @@ export const DayStrip = ({ p }: { p: StaffMember }) => (
 );
 
 /** The short version, for when you only need to see who someone is. One more click opens everything. */
-export function PersonCard({ p, view, onClose }: { p: PersonFile; view: WeekView; onClose: () => void }) {
+export function PersonCard({ p, view, employees, onClose }: { p: PersonFile; view: WeekView; employees: number; onClose: () => void }) {
   const m = view.minutes.get(p.id);
   const access = useAccess();
+  const today = localToday();
+  const on = timing(arrivals(p, today), today);
+  const left = banksOf(p, view.ctx.location, employees, today).filter((b) => b.id !== "unpaid");
+  const docs = recordsOf(p, "document");
+  const missing = docs.filter((r) => r.status === "Missing" || (r.expires && r.expires < today)).length;
   return (
     <div className="over">
-      <Panel title={p.name} sub={p.roles.map((r) => roleName(r.roleId)).join(", ")} onClose={onClose} foot={<a className="primary" href={`#team/${p.id}`} onClick={onClose}>See everything</a>}>
+      <Panel title={p.name} sub={p.roles.map((r) => roleName(r.roleId)).join(", ")} onClose={onClose} foot={<a className="primary" href={`#team/${p.id}`} onClick={onClose}>See more</a>}>
         <Avatar p={p} big />
         <dl className="facts">
-          <div><dt>Can work</dt><dd><DayStrip p={p} /></dd></div>
-          <div><dt>Hours wanted</dt><dd>{p.wants ?? "Not added"}</dd></div>
+          <div><dt>Available</dt><dd><DayStrip p={p} /></dd></div>
           <div><dt>Week of {shortDate(view.ctx.weekStart)}</dt><dd className={m?.overtime ? "warn" : ""}>{hrs(m?.worked ?? 0)} hours</dd></div>
+          {on && <div><dt>On time</dt><dd className={on.standing === "mostly" ? "warn" : ""}>{on.shifts - on.late} of {on.shifts}<small>Last 30 days{p.id.startsWith("sample-") && ", sample"}</small></dd></div>}
+          {left.map((b) => <div key={b.id}><dt>{b.name}</dt><dd>{asDays(b.hours - b.used)} left</dd></div>)}
+          <div><dt>Documents</dt><dd className={missing ? "warn" : ""}>{missing ? `${missing} missing` : docs.length ? `${docs.length} on file` : "None yet"}</dd></div>
           {access.can("seePay") && <div><dt>Pay</dt><dd><Pay p={p} /></dd></div>}
           {p.phone && <div><dt>Phone</dt><dd><a href={`tel:${p.phone.replace(/[^+\d]/g, "")}`}>{p.phone}</a></dd></div>}
         </dl>
@@ -160,6 +170,7 @@ export function Person({ p, view, writeups, house, employees, team, edit, save, 
   const others = othersPay(p, team);
   const paid = samplePay(p);
   const steady = reliability(p, team, today);
+  const on = timing(arrivals(p, today), today);
   const add = (what: string) => !mayEdit ? <>Not added</> : <button className="link" onClick={edit}>Add {what}</button>;
   const todo = needs(p, m?.worked ?? 0, view.week.shifts.length > 0, writeups, today, seePay);
   const records = (next: FileRecord[], label: string) => save({ ...p, records: next }, label);
@@ -224,6 +235,14 @@ export function Person({ p, view, writeups, house, employees, team, edit, save, 
             {paid ? <><table className="sheet"><thead><tr><th scope="col" /><th scope="col" className="num">Hours</th><th scope="col" className="num">Wages</th><th scope="col" className="num">Tips</th><th scope="col" className="num">An hour</th></tr></thead><tbody>{paid.map((x) => <tr key={x.label}><th scope="row">{x.label}</th><td className="num">{x.hours.toLocaleString("en-US")}</td><td className="num">{usd(x.wages)}</td><td className="num">{x.tips ? usd(x.tips) : "–"}</td><td className="num"><b>${money(Math.round((x.wages + x.tips) / x.hours))}</b></td></tr>)}</tbody></table><span className="badge">Sample until RPM's time clock and payroll are running</span></>
               : <p className="note">Hours, wages and tips fill in here once RPM's time clock and payroll are running.</p>}
           </section></>}
+          <section>
+            <h2>Availability</h2>
+            <dl className="facts"><div><dt>Can work</dt><dd><DayStrip p={p} /></dd></div><div><dt>Hours wanted</dt><dd>{p.wants ?? add("hours wanted")}</dd></div><div><dt>Most hours a week</dt><dd>{p.maxWeeklyHours}</dd></div></dl>
+          </section>
+          <section>
+            <h2>Timeliness</h2>
+            {on ? <><dl className="facts"><div><dt>On time, last 30 days</dt><dd className={on.standing === "mostly" ? "warn" : ""}>{on.shifts - on.late} of {on.shifts}</dd></div><div><dt>In a row</dt><dd>{on.streak}</dd></div></dl>{p.id.startsWith("sample-") && <span className="badge">Sample until the time clock is running</span>}</> : <p className="note">Fills in once the time clock is running.</p>}
+          </section>
           <TimeOff p={p} house={house} employees={employees} save={save} />
           {access.can("writeups") && <section>
             <h2>Write-ups</h2>
@@ -300,11 +319,13 @@ function Records({ s, intro, list, summary, today, add, remove }: { s: (typeof S
   );
 }
 
+const banksOf = (p: PersonFile, house: Location, employees: number, today: LocalDate) =>
+  banks(p, isManager(p, p.roles.map((r) => roleName(r.roleId))), house.jurisdiction, house.minimumWageCents === LOCAL_MINIMUM_WAGES.CITY_OF_LOS_ANGELES, employees, today);
 /** Counts down from what they were given the day they started. */
 function TimeOff({ p, house, employees, save }: { p: PersonFile; house: Location; employees: number; save: (p: PersonFile, label: string) => void }) {
   const today = localToday();
   const manager = isManager(p, p.roles.map((r) => roleName(r.roleId)));
-  const list = banks(p, manager, house.jurisdiction, house.minimumWageCents === LOCAL_MINIMUM_WAGES.CITY_OF_LOS_ANGELES, employees, today);
+  const list = banksOf(p, house, employees, today);
   const [open, setOpen] = useState<"use" | "days" | null>(null);
   const [days, setDays] = useState("");
   const [use, setUse] = useState<{ bank: string; date: string; hours: string }>({ bank: "", date: today, hours: String(DAY_HOURS) });

@@ -14,7 +14,7 @@ const LEVEL_NAMES: Record<Level, string> = { owner: "Owner", hr: "HR", gm: "Gene
 /** For the middle of a sentence. */
 const LEVEL_WORDS: Record<Level, string> = { owner: "the owner", hr: "HR", gm: "the general manager", manager: "a manager", employee: "an employee" };
 
-export type Permission = "schedule" | "budget" | "sales" | "people" | "seePay" | "changePay" | "gmPay" | "payroll" | "writeups" | "hiring" | "cases" | "company" | "houseRules" | "overLimit" | "bothSides" | "otherSide";
+export type Permission = "schedule" | "budget" | "sales" | "people" | "insights" | "seePay" | "changePay" | "gmPay" | "payroll" | "writeups" | "hiring" | "cases" | "company" | "houseRules" | "overLimit" | "bothSides" | "otherSide";
 interface Box<Id extends string> { id: Id; group: string; label: string; note?: string; needs?: Permission; on: readonly Level[]; /** Levels that may never have it. */ never?: readonly Level[]; /** Levels that always have it, so there is no box to tick. */ always?: readonly Level[] }
 
 export const PERMISSIONS: readonly Box<Permission>[] = [
@@ -26,6 +26,7 @@ export const PERMISSIONS: readonly Box<Permission>[] = [
   { id: "budget", group: "Schedule and budget", label: "Change the budget", needs: "seePay", on: ["owner", "gm"] },
   { id: "sales", group: "Schedule and budget", label: "See sales and reservations", note: "Shown under the days on the schedule.", needs: "schedule", on: ["owner", "gm", "manager"] },
   { id: "people", group: "Team", label: "Add people and edit their details", on: ["owner", "hr", "gm"] },
+  { id: "insights", group: "Team", label: "See retention and timeliness", on: ["owner", "hr", "gm", "manager"] },
   { id: "writeups", group: "Team", label: "Write people up", on: ["owner", "hr", "gm", "manager"] },
   { id: "hiring", group: "Team", label: "Hiring and new hire paperwork", on: ["owner", "hr", "gm"] },
   { id: "cases", group: "Team", label: "HR cases and complaints", note: "A complaint can be about a manager, so choose carefully.", on: ["owner", "hr"] },
@@ -95,7 +96,7 @@ export function canSetPay(rules: Rules, by: Level, target: Level): boolean {
 }
 export const whoSetsPay = (rules: Rules, target: Level) => levelsHere(rules).filter((l) => canSetPay(rules, l, target)).map((l) => levelWords(rules, l)).join(" or ") || "nobody right now";
 
-const SCREEN_NEEDS: Partial<Record<Screen, Permission>> = { schedule: "schedule", tonight: "schedule", budget: "budget", import: "people", writeups: "writeups", hiring: "hiring", cases: "cases", payday: "payroll", company: "company", owner: "company", rules: "houseRules" };
+const SCREEN_NEEDS: Partial<Record<Screen, Permission>> = { schedule: "schedule", tonight: "schedule", budget: "budget", import: "people", writeups: "writeups", hiring: "hiring", cases: "cases", payday: "payroll", retention: "insights", timeliness: "insights", log: "schedule", company: "company", owner: "company", rules: "houseRules" };
 export function canOpen(rules: Rules, level: Level, screen: Screen): boolean {
   if (level === "employee") return screen === "staffapp";
   // Only an owner decides who gets in, so nobody can give themselves more.

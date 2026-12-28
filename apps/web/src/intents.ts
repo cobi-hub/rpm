@@ -1,6 +1,6 @@
 import type { StaffMember } from "@rpm/core";
 
-export const SCREENS = ["home", "schedule", "team", "budget", "writeups", "import", "company", "payday", "inbox", "tonight", "hiring", "cases", "owner", "staffapp", "access", "rules"] as const;
+export const SCREENS = ["home", "schedule", "team", "budget", "writeups", "import", "company", "payday", "inbox", "tonight", "hiring", "cases", "owner", "staffapp", "access", "rules", "retention", "timeliness", "log"] as const;
 export type Screen = (typeof SCREENS)[number];
 
 export type Intent =
@@ -76,6 +76,9 @@ const GO: [RegExp, Screen][] = [
   [/\ball (my|the|our) (houses|restaurants)\b|\bowner'?s? (view|alerts)\b/, "owner"],
   [/^tonight$|\b(open|show|see|go to)( me)? tonight\b/, "tonight"],
   [/\b(tips?|payroll|payday|time ?clock|punches)\b|\bclose (the|this|last) week\b/, "payday"],
+  [/\b(daily|shift|manager'?s?|nightly) (log|notes?|report)\b/, "log"],
+  [/\bretention\b|\bturnover\b/, "retention"],
+  [/\b(timeliness|punctuality|tardy|tardiness|on time)\b/, "timeliness"],
   [/\bbudget\b/, "budget"],
   [/\bschedul(e|ing)\b/, "schedule"],
   [/\b(team|staff|roster)\b/, "team"],

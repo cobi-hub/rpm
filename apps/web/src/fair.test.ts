@@ -23,7 +23,9 @@ describe("write-up fairness", () => {
     expect(got).toEqual({ lines: ["Late, Dec 20", "Called out, no excuse, Dec 10"], leftOut: 2 });
   });
   it("makes up punches only for the made-up team", () => {
-    expect(samplePunches("juan", "2026-12-28")).toEqual([]);
-    expect(samplePunches("sample-ana", "2026-12-28")[0]).toBe("Clocked in 22 minutes late, Dec 6 (sample)");
+    expect(samplePunches("juan", "2026-12-28", "2026-12-28")).toEqual([]);
+    const late = ["sample-ana", "sample-bo", "sample-cy", "sample-di", "sample-ed", "sample-flo"].flatMap((id) => samplePunches(id, "2026-12-28", "2026-12-28"));
+    expect(late.length).toBeGreaterThan(0);
+    expect(late.every((l) => /^Clocked in \d+ minutes late, \w{3} \d+ \(sample\)$/.test(l))).toBe(true);
   });
 });

@@ -49,7 +49,8 @@ export const draftOf = (p: PersonFile): PersonDraft => ({
 type Sort = "name" | "position";
 
 /** The roster: who is on the team and what they do. Hours and days off live in Schedule. */
-export function Team({ staff, view, draft, setDraft, save, loadSample }: {
+export function Team({ staff, view, draft, setDraft, save, loadSample, openCard }: {
+  /** The quick card first. Everything is one more tap away. */ openCard: (id: string) => void;
   staff: StaffMember[]; view: WeekView; draft: PersonDraft | null; setDraft: (d: PersonDraft | null) => void;
   save: SavePerson; loadSample: () => void;
 }) {
@@ -103,7 +104,7 @@ export function Team({ staff, view, draft, setDraft, save, loadSample }: {
             groups.map(({ id, list }) => <section key={id} className="roster-group">{id && <h2>{roleName(id)} <small>{list.length}</small></h2>}<ul className="card roster">
               {list.map((p) => (
                 <li key={p.id} className="person-row">
-                  <a href={`#team/${p.id}`}>
+                  <a href={`#team/${p.id}`} onClick={(e) => { if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); openCard(p.id); } }}>
                     <Avatar p={p as PersonFile} />
                     <span className="who"><b>{p.name}</b><small>{p.roles.map((r) => roleName(r.roleId)).join(", ")}</small></span>
                     {access.can("seePay") && <Pay p={p} />}

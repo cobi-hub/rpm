@@ -1,3 +1,4 @@
+import { isLate, sampleArrivals } from "./timeliness.js";
 import { addDays, type LocalDate } from "@rpm/core";
 import type { FileRecord } from "./Person.js";
 import type { Writeup } from "./Writeups.js";
@@ -35,5 +36,6 @@ export function onRecord(records: readonly FileRecord[], date: LocalDate): { lin
 }
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const when = (d: LocalDate) => `${MONTHS[+d.slice(5, 7) - 1]} ${+d.slice(8)}`;
-/** Made-up late clock-ins, for the made-up team only, until a time clock is connected. */
-export const samplePunches = (personId: string | null, date: LocalDate): string[] => (personId?.startsWith("sample-") ? [[-22, 22], [-14, 31]].map(([d, m]) => `Clocked in ${m} minutes late, ${when(addDays(date, d!))} (sample)`) : []);
+/** Made-up late clock-ins, for the made-up team only, until a time clock is connected. The same ones Timeliness shows. */
+export const samplePunches = (personId: string | null, date: LocalDate, today: LocalDate): string[] =>
+  sampleArrivals(personId ?? "", today).filter((a) => a.date <= date && isLate(a)).slice(-3).map((a) => `Clocked in ${a.late} minutes late, ${when(a.date)} (sample)`);

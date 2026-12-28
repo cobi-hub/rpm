@@ -1,4 +1,4 @@
-import { can, canOpen, levelWords, type Level, type Rules } from "./access.js";
+import { can, canOpen, levelWords, TOPICS, type Level, type Rules } from "./access.js";
 import { Access, AccessContext } from "./Access.js";
 import { HouseContext, HouseRules } from "./HouseRules.js";
 import { HOUSE_RULES, dueOut, type HouseRules as Ways } from "./houserules.js";
@@ -9,16 +9,18 @@ import { addDays, autoFill, type LaborTemplate, type LocalDate, type StaffMember
 import { Talk, useAssistant } from "./Assistant.js";
 import { Budget } from "./Budget.js";
 import { useClaude } from "./claude.js";
-import { Home } from "./Home.js";
+import { DailyLog } from "./DailyLog.js";
+import { stillBroken, type ShiftNotes } from "./dailylog.js";
+import { DashTabs, Home } from "./Home.js";
 import { ImportTeam } from "./Import.js";
 import { asLogo, type Logo } from "./logo.js";
 import { SCREENS, type Screen } from "./intents.js";
 import {
-  EMPTY_WEEK, HOUSE_ID, PLAN_NAMES, WORKBOOK, carryOver, dayDate, hrs, houseFor, localToday, mondayOf, nextMonday, planPath, roleName, usd, viewWeek, watchText, weekPath,
+  EMPTY_WEEK, HOUSE_ID, PLAN_NAMES, WORKBOOK, carryOver, dayDate, hrs, houseFor, localToday, mondayOf, nextMonday, planPath, roleName, shortDate, usd, viewWeek, watchText, weekPath,
   type Company, type PlanId, type Setup, type Week,
 } from "./model.js";
 import { SAMPLE_TEAM } from "./sample.js";
-import { Schedule, type Selection } from "./Schedule.js";
+import { Schedule, type Selection, type ScheduleBy } from "./Schedule.js";
 import { host, useData, type Doc } from "./store.js";
 import { BLANK_PERSON, PersonForm, Team, draftOf, type PersonDraft } from "./Team.js";
 import { Person, PersonCard, withPayHistory, type PersonFile } from "./Person.js";
@@ -26,7 +28,10 @@ import { BLANK_BUDGET, DEFAULT_POSITIONS, averageRates, fitTemplate, openShifts,
 import { demoWeek, type Act, type Demo } from "./demo.js";
 import { Cases } from "./Cases.js";
 import { Hiring } from "./Hiring.js";
-import { Inbox, type RealItem } from "./Inbox.js";
+import { Inbox, sampleWork, waitingFor, type RealItem } from "./Inbox.js";
+import { Outstanding, Upcoming, type HomeItem } from "./Outlook.js";
+import { Retention } from "./Retention.js";
+import { Timeliness } from "./Timeliness.js";
 import { Menu } from "./Menu.js";
 import { Owner } from "./Owner.js";
 import { StaffApp } from "./StaffApp.js";
@@ -43,7 +48,7 @@ import { Icon, Panel } from "./ui.js";
 import { CompanyForm, companyDraft, type CompanyDraft } from "./Welcome.js";
 import { Writeups, blankWriteup, waiting, stateOf, type Writeup, type WriteupDraft } from "./Writeups.js";
 
-const COLLECTIONS = ["setup", "company", "people", "plans", "weeks", "writeups"] as const;
+const COLLECTIONS = ["setup", "company", "people", "plans", "weeks", "writeups", "logs"] as const;
 const TABS = [
   { id: "home", label: "Home", icon: "home" },
   { id: "schedule", label: "Schedule", icon: "calendar" },
@@ -51,7 +56,7 @@ const TABS = [
   { id: "budget", label: "Budget", icon: "dollar" },
 ] as const;
 /** Screens without a tab of their own light up the tab they belong to. */
-const UNDER: Partial<Record<Screen, Screen>> = { writeups: "team", import: "team", company: "home", access: "home", rules: "home", payday: "home", inbox: "home", tonight: "home", owner: "home", hiring: "team", cases: "team", staffapp: "team" };
+const UNDER: Partial<Record<Screen, Screen>> = { writeups: "team", import: "team", company: "home", access: "home", rules: "home", payday: "home", inbox: "home", tonight: "home", owner: "home", retention: "home", timeliness: "home", log: "home", hiring: "team", cases: "team", staffapp: "team" };
 const screenFromHash = (): Screen => {
   const at = location.hash.slice(1).split("/")[0];
   // The old positions page: everyone's pay is on Team now.
@@ -59,11 +64,14 @@ const screenFromHash = (): Screen => {
 };
 /** "#team/abc" is one person's file. */
 const personFromHash = () => /^#team\/([\w-]+)$/.exec(location.hash)?.[1] ?? null;
+/** "#inbox/messages" opens the inbox on its messages. */
+const inboxFromHash = () => (location.hash === "#inbox/messages" ? "messages" : "open") as "messages" | "open";
 const DEFAULT_SETUP: Setup = { companyName: "", restaurant: "", place: "la", step: "team" };
 
 export interface UiState {
   weekStart: LocalDate;
-  by: "position" | "person";
+  /** How Schedule is laid out. */
+  view: ScheduleBy;
   day: number;
   planId: PlanId;
   draft: PersonDraft | null;
@@ -97,6 +105,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
   const claude = useClaude();
   const [tab, setTab] = useState<Screen>(screenFromHash);
   const [personId, setPersonId] = useState(personFromHash);
+  const [inboxAt, setInboxAt] = useState(inboxFromHash);
   const [card, setCard] = useState<string | null>(null);
   const [startingOver, setStartingOver] = useState(false);
   const [talking, setTalking] = useState(false);
@@ -105,7 +114,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
   const [level, setLevel] = useState<Level>("owner");
   /** Which half a manager runs. Real sign-ins will read it from their position. */
   const [side, setSide] = useState<Side>("FOH");
-  const [ui, setUi] = useState<UiState>({ weekStart: nextMonday(localToday()), by: "position", day: 0, planId: "current", draft: null, writeup: null, company: null, stage: null, ...saved });
+  const [ui, setUi] = useState<UiState>({ weekStart: nextMonday(localToday()), view: "shifts", day: 0, planId: "current", draft: null, writeup: null, company: null, stage: null, ...saved });
   const [selection, setSelection] = useState<Selection | null>(null);
   const [undo, setUndo] = useState<{ label: string; changes: Change[] }[]>([]);
   const [toast, setToast] = useState<{ text: string; undoable: boolean } | null>(null);
@@ -118,6 +127,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
     const on = () => {
       setTab(screenFromHash());
       setPersonId(personFromHash());
+      setInboxAt(inboxFromHash());
       setCard(null);
       setIdeas(false);
       setSelection(null);
@@ -222,7 +232,8 @@ export function App({ saved }: { saved: Partial<UiState> }) {
     location.hash = "#home";
   };
   const list = positions ?? DEFAULT_POSITIONS;
-  const savePerson = (p: PersonFile, isNew: boolean, names: Record<string, string> = {}) => {
+  const savePerson = ({ left, ...rest }: PersonFile, isNew: boolean, names: Record<string, string> = {}) => {
+    const p: PersonFile = rest.active ? rest : { ...rest, left: left ?? localToday() };
     const more = withPositions(list, p.active ? p.roles.map((r) => ({ id: r.roleId, name: names[r.roleId] ?? roleName(r.roleId), ...r })) : []);
     if (more) setPositions(more);
     commit(isNew ? `${p.name} added to the team` : p.active ? `${p.name} updated` : `${p.name} removed from the team`, [
@@ -283,9 +294,26 @@ export function App({ saved }: { saved: Partial<UiState> }) {
   const waitingHere = (): RealItem[] => [
     ...writeups.filter(waiting).map((w) => ({ title: `${w.name}'s write-up`, body: `${stateOf(w)}. ${w.reason}, ${dayDate(w.date)}.`, action: "Open", topic: "inWriteups" as const, go: () => { patch({ writeup: w }); go("writeups"); } })),
     ...Object.entries(data.docs["weeks"] ?? {}).flatMap(([id, w]) => { const asked = (w as unknown as Week).asked; const start = id.slice(HOUSE_ID.length + 1) as LocalDate; return asked ? [{ title: `The week of ${dayDate(start)} needs your OK`, body: `It has ${asked}.`, action: "Look at it", topic: "inBusiness" as const, go: () => { patch({ weekStart: start }); setSelection({ kind: "set" }); go("schedule"); } }] : []; }),
-    ...(people.length && week.status !== "set" && !week.asked ? [{ title: "Next week's schedule isn't set", body: late(view.noBudget ? "Say how many people each day needs first." : `${view.open.length} open ${view.open.length === 1 ? "shift" : "shifts"}.`), action: view.noBudget ? "Create a budget" : "Open", topic: "inSchedule" as const, go: () => go(view.noBudget ? "budget" : "schedule") }] : []),
+    ...(people.length && week.status !== "set" && !week.asked ? [{ title: `Set the week of ${shortDate(ui.weekStart)}`, body: late(view.noBudget ? "Say how many people each day needs first." : !view.open.length ? "Every shift is filled." : `${view.open.length} open ${view.open.length === 1 ? "shift" : "shifts"}.`), action: view.noBudget ? "Create a budget" : "Open", topic: "inSchedule" as const, go: () => go(view.noBudget ? "budget" : "schedule") }] : []),
+    ...view.fixes.flatMap((f) => (f.kind === "event" ? [{ title: `Nobody on ${f.event.name}`, body: `${dayDate(f.event.date)}, ${f.event.guests} guests in ${f.event.room}. Sample event.`, action: "Assign someone", topic: "inSchedule" as const, go: () => { go("schedule"); setTimeout(() => setSelection({ kind: "event", id: f.event.id }), 60); } }] : [])),
     ...(view.overtimeIds.size ? [{ title: "Overtime on the schedule", body: [...view.overtimeIds].map((id) => people.find((p) => p.id === id)?.name).filter(Boolean).join(", "), action: "Fix it", topic: "inSchedule" as const, go: () => go("schedule") }] : []),
   ];
+  const logs = (data.docs["logs"] ?? {}) as unknown as Readonly<Record<string, ShiftNotes>>;
+  const lastPay = demoWeek(lastFullWeek(), house, demo);
+  /** The home screen lists everything this person may deal with, not only what they asked to get in their inbox. */
+  const outstanding = (): HomeItem[] => {
+    const work = sampleWork(ways, demo, lastPay);
+    const night = (n: number) => () => { setPayNight(n); go("payday"); };
+    return [
+      ...waitingHere().filter((i) => can(rules, level, TOPICS.find((t) => t.id === i.topic)!.needs)),
+      ...(can(rules, level, "schedule") ? stillBroken(logs, localToday()).map((b) => ({ title: `Fix: ${b.what.length > 60 ? `${b.what.slice(0, 57)}…` : b.what}`, body: `From the shift notes, ${dayDate(b.date)}.`, go: () => go("log") })) : []),
+      ...(can(rules, level, "payroll") ? [
+        ...(work.stuck.length ? [{ title: `Fix ${work.stuck.length} ${work.stuck.length === 1 ? "night" : "nights"} of tips`, body: "Missing clock-ins or clock-outs.", sample: true, go: night(work.stuck[0]!.i) }] : []),
+        ...(work.ready.length ? [{ title: `Approve ${work.ready.length} ${work.ready.length === 1 ? "night" : "nights"} of tips`, body: "Ready to lock.", sample: true, go: night(work.ready[0]!.i) }] : []),
+      ] : []),
+      ...(can(rules, level, "schedule") ? work.swaps.map((s) => ({ title: s.title, body: s.body, sample: true, go: () => go("inbox") })) : []),
+    ];
+  };
   const saveCompany = (s: Omit<Setup, "step">, c: Company) => {
     data.save("company/main", { ...c });
     data.save("setup/main", { ...s, step: setup?.step ?? "team" });
@@ -347,6 +375,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
     },
   });
 
+  const waits = stage || level === "employee" ? { alerts: 0, messages: 0 } : waitingFor((t) => can(rules, level, t), ways, demo, lastPay, waitingHere());
   const status =
     data.lost ? "Can't open this restaurant's data. Reload, or ask the owner for access."
     : data.saveState === "failed" ? "That change didn't save."
@@ -358,7 +387,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
       {level !== "owner" && <div className="viewing" role="status"><span>You're seeing the app as {levelWords(rules, level)}</span>{level === "manager" && <span className="halves">{SIDES.map((s) => <button key={s} aria-pressed={s === side} onClick={() => { setSide(s); setSelection(null); }}>{SIDE_NAMES[s]}</button>)}</span>}<button onClick={() => { seeAs("owner"); if (level === "employee") location.hash = "#access"; }}>Back to owner</button></div>}
       {data.ready && stage !== "opening" && level !== "employee" && <header className="top">
         <div className="wrap bar">
-          {!stage && <Menu current={tab} alerts={{ payday: demoWeek(lastFullWeek(), house, demo).open.length }} startOver={() => setStartingOver(true)} />}
+          {!stage && <Menu current={tab} alerts={{ payday: lastPay.open.length }} startOver={() => setStartingOver(true)} />}
           <a className="brand" href="#home" aria-label="RPM, go to home">
             <b>RPM<i className="stop" /></b>
             {logo ? <img className={logo.onBlack ? "on-black" : ""} src={logo.src} alt={setup?.restaurant ?? "Your logo"} /> : setup && !stage && <small>{setup.restaurant}</small>}
@@ -378,6 +407,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
               <button className="ghost" onClick={() => { setTalking(true); if (it.voice.canListen) it.voice.listen(); }} aria-label="Ask for what you need"><Icon name="mic" /><span className="wide">Ask</span></button>
             )}
             {undo.length > 0 && <button className="ghost" onClick={undoLast} aria-label="Undo last change"><Icon name="undo" /><span className="wide">Undo</span></button>}
+            {!stage && ([["Messages", "chat", "#inbox/messages", waits.messages], ["Alerts", "bell", "#inbox", waits.alerts]] as const).map(([name, icon, href, n]) => <a key={name} className="ghost badged" href={href} aria-label={n ? `${name}, ${n} waiting` : name} title={name}><Icon name={icon} />{n > 0 && <span className="attn">{n}</span>}</a>)}
           </div>
         </div>
       </header>}
@@ -413,7 +443,12 @@ export function App({ saved }: { saved: Partial<UiState> }) {
         <Home
           it={it} view={view} people={people.length} nextWeek={ui.weekStart}
           writeups={{ total: writeups.length, waiting: writeups.filter(waiting).length }}
-        />
+        >
+          <Outstanding items={outstanding()} />
+          <Upcoming today={localToday()} rooms={rooms} weekOf={weekOf} open={open("schedule") ? (date) => { patch({ weekStart: mondayOf(date), day: Math.round((Date.parse(date) - Date.parse(mondayOf(date))) / 86_400_000) }); go("schedule"); } : null} />
+        </Home>
+      ) : tab === "retention" || tab === "timeliness" || tab === "log" ? (
+        <main className="wrap insights"><DashTabs at={tab} />{tab === "log" ? <DailyLog logs={logs} sales={sales} today={localToday()} staff={staff as PersonFile[]} rooms={rooms} save={(date, notes, label) => commit(label, [{ path: `logs/${date}`, data: { ...notes } }])} /> : tab === "retention" ? <Retention staff={staff as PersonFile[]} today={localToday()} /> : <Timeliness openCard={setCard} staff={staff as PersonFile[]} today={localToday()} />}</main>
       ) : tab === "writeups" ? (
         <Writeups
           staff={staff} all={writeups} draft={ui.writeup} setDraft={(writeup) => patch({ writeup })} claude={claude} restaurant={setup.restaurant} place={setup.place} shiftsOn={(d) => weekOf(mondayOf(d)).shifts}
@@ -424,7 +459,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
       ) : tab === "payday" ? (
         <Payday week={lastFullWeek()} start={payNight} house={house} demo={demo} act={act} setRules={saveDemo} say={(text) => setToast({ text, undoable: false })} />
       ) : tab === "inbox" ? (
-        <Inbox real={waitingHere()} week={demoWeek(lastFullWeek(), house, demo)} openNight={(n) => { setPayNight(n); go("payday"); }} go={go} demo={demo} act={act} seeAs={seeAs} actAll={(done, label) => saveDemo({ done: { ...demo.done, ...done } }, label)} />
+        <Inbox at={inboxAt} real={waitingHere()} week={lastPay} openNight={(n) => { setPayNight(n); go("payday"); }} go={go} demo={demo} act={act} seeAs={seeAs} actAll={(done, label) => saveDemo({ done: { ...demo.done, ...done } }, label)} />
       ) : tab === "tonight" ? (
         <Tonight demo={demo} act={act} />
       ) : tab === "hiring" ? (
@@ -458,7 +493,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
         />
       ) : tab === "team" ? (
         <Team
-          staff={staff} view={view} draft={ui.draft} setDraft={(draft) => patch({ draft })} loadSample={loadSample}
+          staff={staff} view={view} draft={ui.draft} openCard={setCard} setDraft={(draft) => patch({ draft })} loadSample={loadSample}
           save={savePerson}
         />
       ) : tab === "budget" ? (
@@ -472,7 +507,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
       ) : (
         <Schedule
           twoPlans={hasSecond} openCard={setCard} sales={sales} usual={plan(week.planId)}
-          view={view} by={ui.by} setBy={(by) => patch({ by })} day={ui.day} setDay={(day) => patch({ day })}
+          view={view} by={ui.view} setBy={(v) => patch({ view: v })} day={ui.day} setDay={(day) => patch({ day })}
           goTo={(weekStart) => { patch({ weekStart }); setSelection(null); }}
           previous={lastWeek} duplicate={duplicate} key={`${level}${side}`}
           selection={selection} select={setSelection}
@@ -489,7 +524,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
       {data.ready && !stage && tab === "team" && editPerson && ui.draft && can(rules, level, "people") && (
         <div className="over"><PersonForm draft={ui.draft} setDraft={(draft) => patch({ draft })} staff={staff} house={house} save={(p, isNew, names) => { savePerson(p, isNew, names); if (!p.active) go("team"); }} /></div>
       )}
-      {cardPerson && !stage && <PersonCard p={cardPerson} view={view} onClose={() => setCard(null)} />}
+      {cardPerson && !stage && <PersonCard p={cardPerson} view={view} employees={people.length} onClose={() => setCard(null)} />}
       {ideas && !stage && <Practices screen={tab} view={view} go={() => go("schedule")} onClose={() => setIdeas(false)} />}
       {startingOver && (
         <div className="over"><Panel title="Start over from scratch?" onClose={() => setStartingOver(false)} foot={<><button className="secondary" onClick={() => setStartingOver(false)}>Keep everything</button><button className="danger" onClick={startOver}>Clear it all</button></>}>

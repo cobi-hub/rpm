@@ -4,9 +4,18 @@ import { Talk, type Assistant } from "./Assistant.js";
 import { hrs, shortDate, usd, type WeekView } from "./model.js";
 import { canOpen } from "./access.js";
 import { useAccess } from "./Access.js";
+import type { ReactNode } from "react";
 import { Icon } from "./ui.js";
 
-export function Home({ it, view, people, writeups, nextWeek }: { it: Assistant; view: WeekView; people: number; writeups: { total: number; waiting: number }; nextWeek: LocalDate }) {
+const DASH = [["Today", "home"], ["Daily log", "log"], ["Retention", "retention"], ["Timeliness", "timeliness"]] as const;
+/** The parts of the dashboard, one tap apart. */
+export function DashTabs({ at }: { at: Screen }) {
+  const { rules, level } = useAccess();
+  const tabs = DASH.filter(([, id]) => canOpen(rules, level, id));
+  return tabs.length < 2 ? null : <nav className="dash" aria-label="Dashboard">{tabs.map(([name, id]) => <a key={id} href={`#${id}`} aria-current={id === at ? "page" : undefined}>{name}</a>)}</nav>;
+}
+
+export function Home({ it, view, people, writeups, nextWeek, children }: { /** What's outstanding and coming up. */ children: ReactNode; it: Assistant; view: WeekView; people: number; writeups: { total: number; waiting: number }; nextWeek: LocalDate }) {
   const { rules, level } = useAccess();
   const hour = new Date().getHours();
   const open = view.open.length;
@@ -22,6 +31,7 @@ export function Home({ it, view, people, writeups, nextWeek }: { it: Assistant; 
   ];
   return (
     <main className="wrap home">
+      <DashTabs at="home" />
       <section>
         <h1>{hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"}. <span>What do you need?</span></h1>
         <Talk it={it} hint="Tap and say it. “I need to write up Juan.”" />
@@ -31,6 +41,7 @@ export function Home({ it, view, people, writeups, nextWeek }: { it: Assistant; 
           {tiles.filter((t) => canOpen(rules, level, t.href.slice(1) as Screen)).map((t) => <a key={t.href} href={t.href}><b>{t.title}</b><small className={t.warn ? "warn" : ""}>{t.sub}</small><Icon name="right" /></a>)}
         </nav>
       </section>
+      <div className="ahead">{children}</div>
     </main>
   );
 }

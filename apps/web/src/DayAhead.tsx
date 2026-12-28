@@ -20,6 +20,9 @@ export function byDay(cents: number): number[] {
   return out;
 }
 
+/** Made-up weather for each day, Monday first. */
+export const SKIES: readonly { sky: "Sun" | "Cloud" | "Rain"; high: number }[] = DAYS;
+
 /** Made-up seats booked so far, private events not counted. */
 export const BOOKED: readonly number[] = DAYS.map((d) => d.booked);
 

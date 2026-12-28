@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { nightClosed, nightLeft, demoPerson, type Act, type Demo, type DemoWeek } from "./demo.js";
 import type { Screen } from "./intents.js";
 
 import { ALERTS, MOVES } from "./Owner.js";
 import { levelsHere, levelName, said, type Level, type Topic } from "./access.js";
 import { useAccess } from "./Access.js";
-import { swapProblems, swapWaits, type Swap } from "./houserules.js";
+import { swapProblems, swapWaits, type HouseRules, type Swap } from "./houserules.js";
 import { useHouse } from "./HouseRules.js";
 import { SampleHero, Todo } from "./Sample.js";
 import { Segmented } from "./ui.js";
@@ -34,6 +34,7 @@ const SWAPS: readonly (Swap & { id: string })[] = [
   { id: "inbox:swap2", who: "Sam L.", from: "Nora B.", when: "Sunday", samePosition: true, overtimeHours: 3, restHours: 15 },
 ];
 const MESSAGES: readonly { id: string; topic: Topic; from: string; when: string; text: string; action: string }[] = [
+  { id: "m6", topic: "inBusiness", from: "Alex P., general manager", when: "2:55 pm", text: "The new patio quote came in. Can we go over it Monday?", action: "Got it" },
   { id: "m4", topic: "inPayroll", from: "House one's manager", when: "2:10 pm", text: "The payroll login still isn't working. I'm keeping hours by hand.", action: "Got it" },
   { id: "m1", topic: "inSchedule", from: "Sam L.", when: "2:41 pm", text: "Got Nora's shift. Can I also pick up Saturday lunch?", action: "Add to Saturday" },
   { id: "m2", topic: "inSchedule", from: "Chef", when: "1:15 pm", text: "We're one prep cook short Friday morning.", action: "Got it" },
@@ -46,27 +47,42 @@ const REMINDERS: readonly { id: string; topic: Topic; text: string; when: string
   { id: "r3", topic: "inPaperwork", text: "Order Carmen's uniform", when: "Before the first shift" }, { id: "r6", topic: "inPaperwork", text: "Handbook update", when: "End of the month" },
 ];
 
-export function Inbox({ real, week, openNight, go, demo, act, actAll, seeAs }: { seeAs: (l: Level) => void; real: RealItem[]; week: DemoWeek; openNight: (night: number) => void; go: (s: Screen) => void; demo: Demo; act: Act; actAll: (ids: Record<string, string>, label: string) => void }) {
-  const [tab, setTab] = useState<"open" | "messages" | "reminders">("open");
+const swapItems = (house: HouseRules): Item[] => SWAPS.filter((s) => swapWaits(house, s)).map((s) => { const why = swapProblems(house, s); return { id: s.id, topic: "inSchedule", group: "Schedule", title: `${s.who} wants to take ${s.from}'s ${s.when} shift`, due: "By Friday", body: why.length ? `${why.join(". ")}.` : "Same position, no overtime, enough rest.", action: "Yes", other: "No", quick: !why.length }; });
+/** Tips can't be ticked off. A night goes away only when it really is settled and locked. */
+const openNights = (week: DemoWeek, demo: Demo) => {
+  const nights = week.nights.map((n, i) => ({ i, date: n.date, left: nightLeft(week, n.date), closed: nightClosed(week, demo, n.date) })).filter((n) => !n.closed);
+  return { nights, stuck: nights.filter((n) => n.left.length), ready: nights.filter((n) => !n.left.length) };
+};
+const openCases = (demo: Demo) => [{ id: "1", steps: 5, title: "Cash missing from the tip envelope" }, { id: "2", steps: 4, title: "Complaint about conduct at the bar" }].map((c) => ({ ...c, left: c.steps - Object.keys(demo.done ?? {}).filter((k) => k.startsWith(`case:${c.id}:`) && !k.endsWith(":end")).length })).filter((c) => !demo.done?.[`case:${c.id}:end`]);
+
+/** What waits for this person, for the two counts at the top of every screen. */
+export function waitingFor(can: (t: Topic) => boolean, house: HouseRules, demo: Demo, week: DemoWeek, real: readonly RealItem[]): { alerts: number; messages: number } {
+  const { stuck, ready } = openNights(week, demo);
+  return {
+    alerts: [...ITEMS, ...swapItems(house)].filter((i) => can(i.topic) && !demo.done?.[i.id]).length + real.filter((r) => can(r.topic)).length + (can("inPayroll") ? stuck.length + (ready.length ? 1 : 0) : 0) + (can("inCases") ? openCases(demo).length : 0),
+    messages: MESSAGES.filter((m) => can(m.topic) && !demo.done?.[`inbox:${m.id}`]).length,
+  };
+}
+/** Sample work for the home screen: nights to look at and swaps to answer. */
+export const sampleWork = (house: HouseRules, demo: Demo, week: DemoWeek) => ({ ...openNights(week, demo), swaps: swapItems(house).filter((s) => !demo.done?.[s.id]) });
+
+export function Inbox({ at, real, week, openNight, go, demo, act, actAll, seeAs }: { /** The part to open on. */ at: "open" | "messages"; seeAs: (l: Level) => void; real: RealItem[]; week: DemoWeek; openNight: (night: number) => void; go: (s: Screen) => void; demo: Demo; act: Act; actAll: (ids: Record<string, string>, label: string) => void }) {
+  const [tab, setTab] = useState<"open" | "messages" | "reminders">(at);
+  useEffect(() => setTab(at), [at]);
   const access = useAccess();
   const mine = <T extends { topic: Topic }>(list: readonly T[]) => list.filter((x) => access.can(x.topic));
   const got = (id: string) => demo.done?.[id];
   const house = useHouse();
-  const waits = SWAPS.filter((s) => swapWaits(house, s));
   const alone = access.can("inSchedule") ? SWAPS.filter((s) => !swapWaits(house, s)) : [];
-  const swaps: Item[] = waits.map((s) => { const why = swapProblems(house, s); return { id: s.id, topic: "inSchedule", group: "Schedule", title: `${s.who} wants to take ${s.from}'s ${s.when} shift`, due: "By Friday", body: why.length ? `${why.join(". ")}.` : "Same position, no overtime, enough rest.", action: "Yes", other: "No", quick: !why.length }; });
-  const items = mine<Item>([...ITEMS, ...swaps]);
+  const items = mine<Item>([...ITEMS, ...swapItems(house)]);
   const open = items.filter((i) => !got(i.id));
   const quick = open.filter((i) => i.quick);
   const messages = mine(MESSAGES);
   const unread = messages.filter((m) => !got(`inbox:${m.id}`)).length;
-  // Tips can't be ticked off here. An item goes away only when the night really is settled and locked.
-  const nights = !access.can("inPayroll") ? [] : week.nights.map((n, i) => ({ i, date: n.date, left: nightLeft(week, n.date), closed: nightClosed(week, demo, n.date) })).filter((n) => !n.closed);
-  const stuck = nights.filter((n) => n.left.length);
-  const ready = nights.filter((n) => !n.left.length);
-  const cases = !access.can("inCases") ? [] : [{ id: "1", steps: 5, title: "Cash missing from the tip envelope" }, { id: "2", steps: 4, title: "Complaint about conduct at the bar" }].map((c) => ({ ...c, left: c.steps - Object.keys(demo.done ?? {}).filter((k) => k.startsWith(`case:${c.id}:`) && !k.endsWith(":end")).length })).filter((c) => !got(`case:${c.id}:end`));
+  const { nights, stuck, ready } = access.can("inPayroll") ? openNights(week, demo) : { nights: [], stuck: [], ready: [] };
+  const cases = access.can("inCases") ? openCases(demo) : [];
   const yours = mine(real);
-  const count = open.length + yours.length + stuck.length + (ready.length ? 1 : 0) + cases.length;
+  const count = waitingFor(access.can, house, demo, week, real).alerts;
   return (
     <>
       <SampleHero title="Inbox" sub={count ? `${count} open` : "Nothing waiting"} needs="RPM's time clock and texts are running">

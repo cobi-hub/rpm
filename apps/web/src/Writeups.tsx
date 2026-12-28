@@ -175,7 +175,7 @@ function Form({ d, set, staff, all, claude, place, shiftsOn, save, remove }: {
   const person = staff.find((p) => p.id === d.personId) as PersonFile | undefined;
   const file = onRecord(person?.records ?? [], d.date);
   const worked = d.personId ? shiftsOn(d.date).filter((s) => s.employeeId === d.personId && s.start.slice(0, 10) === d.date).map((s) => `On the schedule ${shortDate(d.date)}, ${clock(s.start.slice(11, 16))} to ${clock(s.end.slice(11, 16))}`) : [];
-  const offered = [...new Set([...worked, ...file.lines, ...samplePunches(d.personId, d.date), ...(d.record ?? [])])];
+  const offered = [...new Set([...worked, ...file.lines, ...samplePunches(d.personId, d.date, localToday()), ...(d.record ?? [])])];
   const rules = [...new Set(all.filter((w) => w.rule && w.reason === d.reason).map((w) => w.rule!))];
   const wording = checkWording(`${d.what}\n${d.expect}`);
   const full = (): WriteupDraft => ({ ...settle(d, at), level });
