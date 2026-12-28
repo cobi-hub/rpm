@@ -57,3 +57,14 @@
 
 - A "Best practices" button at the top right opens a panel on the right, or a sheet on iPhone. Ideas for the current screen come first. Add more in `practices.ts`.
 - With overtime in the week being viewed, the panel says what is causing it for each person and what to try.
+
+## Screens on sample data (Dec 27, 2026)
+
+Cobi asked for the original wireframes to be worked into the app, with dummy information where nothing is connected yet.
+
+- Hours and tips, Inbox, Tonight, Hiring (with first-day paperwork), HR cases, All restaurants and Your staff's app use made-up people and numbers. Each says so at the top, and what it is waiting for.
+- Choices made on them are kept in `company/demo`, apart from real records. Nothing on them is sent to anyone.
+- The inbox also lists real items first: unsigned write-ups, a schedule that isn't set, and overtime.
+- Hiring lists people by how far along they are. It never scores or ranks them.
+- First-day paperwork doesn't collect dates of birth, Social Security numbers, document numbers, tax forms or bank details until there is a secure place to keep them.
+- HR cases name who should and shouldn't see a case. That is not enforced until people have their own sign-ins.

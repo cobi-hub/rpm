@@ -5,7 +5,13 @@ import { Icon } from "./ui.js";
 
 /** Built from the wireframes and running on sample data until the systems behind them are connected. */
 const MORE = [
+  { title: "Inbox", sub: "What needs you today", href: "#inbox" },
+  { title: "Tonight", sub: "How service is going", href: "#tonight" },
   { title: "Hours and tips", sub: "Close the week", href: "#payday" },
+  { title: "Hiring", sub: "Candidates and first day", href: "#hiring" },
+  { title: "HR cases", sub: "Reports and what's next", href: "#cases" },
+  { title: "All restaurants", sub: "The owner's view", href: "#owner" },
+  { title: "Your staff's app", sub: "What they see", href: "#staffapp" },
 ];
 
 export function Home({ it, view, people, writeups, canCopy, copyWeek, fillWeek, usePlan, newWriteup, startOver, nextWeek }: {

@@ -20,6 +20,12 @@ import { Person, PersonCard, withPayHistory, type PersonFile } from "./Person.js
 import { PositionsForm, toRows, type PositionRow } from "./Positions.js";
 import { BLANK_BUDGET, DEFAULT_POSITIONS, averageRates, fitTemplate, openShifts, setPositions, type Position } from "./positions.js";
 import type { Act, Demo } from "./demo.js";
+import { Cases } from "./Cases.js";
+import { Hiring } from "./Hiring.js";
+import { Inbox, type RealItem } from "./Inbox.js";
+import { Owner } from "./Owner.js";
+import { StaffApp } from "./StaffApp.js";
+import { Tonight } from "./Tonight.js";
 import { Payday } from "./Payday.js";
 import { lastFullWeek, withSample } from "./pos.js";
 import { Practices } from "./Practices.js";
@@ -37,7 +43,7 @@ const TABS = [
   { id: "budget", label: "Budget", icon: "dollar" },
 ] as const;
 /** Screens without a tab of their own light up the tab they belong to. */
-const UNDER: Partial<Record<Screen, Screen>> = { writeups: "team", import: "team", company: "home", positions: "team", payday: "home" };
+const UNDER: Partial<Record<Screen, Screen>> = { writeups: "team", import: "team", company: "home", positions: "team", payday: "home", inbox: "home", tonight: "home", owner: "home", hiring: "team", cases: "team", staffapp: "team" };
 const screenFromHash = (): Screen => SCREENS.find((s) => s === location.hash.slice(1).split("/")[0]) ?? "home";
 /** "#team/abc" is one person's file. */
 const personFromHash = () => /^#team\/([\w-]+)$/.exec(location.hash)?.[1] ?? null;
@@ -227,6 +233,12 @@ export function App({ saved }: { saved: Partial<UiState> }) {
     const { [id]: _old, ...rest } = demo.done ?? {};
     saveDemo({ done: value === null ? rest : { ...rest, [id]: value } }, label);
   };
+  /** What is really waiting in this restaurant, for the top of the inbox. */
+  const waitingHere = (): RealItem[] => [
+    ...writeups.filter(waiting).map((w) => ({ title: `${w.name}'s write-up`, body: `${stateOf(w)}. ${w.reason}, ${dayDate(w.date)}.`, action: "Open", go: () => { patch({ writeup: w }); go("writeups"); } })),
+    ...(people.length && week.status !== "set" ? [{ title: "Next week's schedule isn't set", body: view.noBudget ? "Say how many people each day needs first." : `${view.open.length} open ${view.open.length === 1 ? "shift" : "shifts"}.`, action: view.noBudget ? "Create a budget" : "Open", go: () => go(view.noBudget ? "budget" : "schedule") }] : []),
+    ...(view.overtimeIds.size ? [{ title: "Overtime on the schedule", body: [...view.overtimeIds].map((id) => people.find((p) => p.id === id)?.name).filter(Boolean).join(", "), action: "Fix it", go: () => go("schedule") }] : []),
+  ];
   const saveCompany = (s: Omit<Setup, "step">, c: Company) => {
     data.save("company/main", { ...c });
     data.save("setup/main", { ...s, step: setup?.step ?? "team" });
@@ -251,7 +263,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
   const facts = () => {
     if (!setup || stage === "details") return "The manager is setting up. This screen takes a document upload, or the restaurant name, address and EIN. The address sets the wage rules and pay schedule by itself. Next they set positions and hourly rates, then build or import their team, then reach the home screen.";
     const lines = [
-      `Restaurant: ${setup.restaurant}. Setup ${stage ? "in progress: adding the team" : "finished"}.${company?.payEvery ? ` Staff are paid every ${company.payEvery}.`.replace("every twice", "twice") : ""} Current screen: ${tab}.`,
+      `Restaurant: ${setup.restaurant}. Setup ${stage ? "in progress: adding the team" : "finished"}.${company?.payEvery ? ` Staff are paid every ${company.payEvery}.`.replace("every twice", "twice") : ""} Current screen: ${tab}. The screens inbox, tonight, payday, hiring, cases, owner and staffapp run on made-up sample data; never present anything on them as real.`,
       `Team (${people.length}): ${people.map((p) => `${p.name} (${p.roles.map((r) => roleName(r.roleId)).join(", ")}${view.minutes.has(p.id) ? `, ${hrs(view.minutes.get(p.id)!.worked)}h this week` : ""})`).join("; ") || "nobody yet"}`,
       `Week being viewed starts ${view.ctx.weekStart}, status ${week.status}, ${view.noBudget ? "with no staffing budget yet" : hasSecond ? `using the ${PLAN_NAMES[week.planId]}` : "with one staffing budget"}. ${week.shifts.length} of ${view.slots} shifts filled. Budget ${usd(view.budgetCents)}, projected ${usd(view.projectedCents)}.`,
       `Sales${sampleSales.size ? " (sample figures, the register isn't connected yet; say so if you quote them)" : ""}: last weeks ${Object.entries(sales.weeks).sort().slice(-4).map(([w, c]) => `week of ${w} ${usd(c)}`).join(", ") || "none"}. Projected for the week being viewed: ${(() => { const p = project(sales, ui.weekStart); return p ? `${usd(p.cents)}, from ${p.base.from}` : "unknown"; })()}.`,
@@ -363,6 +375,18 @@ export function App({ saved }: { saved: Partial<UiState> }) {
         />
       ) : tab === "payday" ? (
         <Payday week={lastFullWeek()} house={house} demo={demo} act={act} setRules={saveDemo} say={(text) => setToast({ text, undoable: false })} />
+      ) : tab === "inbox" ? (
+        <Inbox real={waitingHere()} demo={demo} act={act} actAll={(done, label) => saveDemo({ done: { ...demo.done, ...done } }, label)} />
+      ) : tab === "tonight" ? (
+        <Tonight demo={demo} act={act} />
+      ) : tab === "hiring" ? (
+        <Hiring demo={demo} act={act} />
+      ) : tab === "cases" ? (
+        <Cases demo={demo} act={act} writeUp={() => openWriteup({})} />
+      ) : tab === "owner" ? (
+        <Owner demo={demo} act={act} />
+      ) : tab === "staffapp" ? (
+        <StaffApp demo={demo} act={act} />
       ) : tab === "import" ? (
         <>
           <section className="hero slim"><div className="wrap narrow"><h1>Import your team</h1><p>You'll check every name before it's added.</p></div></section>

@@ -53,3 +53,9 @@ Requires written notice before employment and weekly recording of the allowance.
 3. Cash tip distribution: may cash be paid out in whole dollars with the remainder carried to the next pool, or must every pool reconcile to the cent?
 4. NY spread of hours: does a shift that starts one day and ends past midnight count toward that day's spread?
 5. What records must RPM retain, for how long, to defend a wage-and-hour claim (punch edits, schedule changes, tip sheets, approvals)?
+
+## Waiting for Jen
+
+- Which write-up reasons are acceptable in each state. The list in the app is a placeholder.
+- Whether both the manager and the employee must sign a write-up. The app asks for both, or a note that the employee declined.
+- What notice staff need before a tip pool changes.
