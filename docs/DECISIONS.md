@@ -209,3 +209,10 @@ From Cobi on a call unless marked as ours.
 - Our Spanish is our own wording and needs a Spanish speaker's check. Form I-9 stays in English; the app never says which documents to bring.
 - Waiting: offer letter and rejection wording (Jen), confidentiality agreement and trial-shift pay and paperwork (Carolyn).
 - Schedule: to-dos, budget, sales and events are rows beside "Fold all", closed by default. Shift times sit under the name.
+
+## The new hire's screens follow the wireframes (Dec 29, 2026)
+
+- Cobi, on questions Claude had written for the application: "this is not what we discussed", and "Whatever we had in the wireframe, I think was correct." **Don't invent questions for staff screens.** The source is the "iPad onboarding" set in Restaurant People App Wireframes.
+- The iPad has the wireframes' eight screens in their order: language, apply, offer, photo and ID, Form I-9, tax and pay, notices, done. This replaces the one-question-at-a-time version above, and the phone screens for picking a time and answering a trial shift. The manager books the interview, and can hold a trail shift.
+- Later decisions kept over the wireframes: English and Spanish only for now; no face match between the ID and the photo, and no signing or bank sharing by face, until Carolyn answers.
+- California swaps in its own forms (DE 4), notices and no tip credit. The wireframes only cover New York.

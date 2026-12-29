@@ -528,7 +528,7 @@ export function App({ saved }: { saved: Partial<UiState> }) {
         <Tonight demo={demo} act={act} />
       ) : tab === "hiring" ? (
         <Hiring
-          demo={demo} act={act} today={localToday()} house={house} team={people} planOf={planOf} restaurant={setup.restaurant || "the restaurant"} save={saveHire} finish={finishHire} restart={restartHire} joined={joinedHires()}
+          demo={demo} act={act} today={localToday()} house={house} team={people} planOf={planOf} restaurant={setup.restaurant || "the restaurant"} weekly={(company?.payEvery ?? "week") === "week"} save={saveHire} finish={finishHire} restart={restartHire} joined={joinedHires()}
           seeShift={(h) => { const start = mondayOf(h.offer!.firstDay); patch({ weekStart: start, view: "shifts", day: Math.round((Date.parse(h.offer!.firstDay) - Date.parse(start)) / 86_400_000) }); go("schedule"); setTimeout(() => setSelection(h.shiftId ? { kind: "shift", id: h.shiftId } : null), 60); setTimeout(() => document.querySelector('.chip[aria-pressed="true"]')?.scrollIntoView({ block: "center" }), 200); }}
         />
       ) : tab === "cases" ? (

@@ -32,7 +32,7 @@ export function Ask({ lang, setLang, icon, title, note, say, at, of, back, child
         {back ? <button type="button" className="round" aria-label={w.back} onClick={back}><Icon name="left" /></button> : <span />}
         <LangPick lang={lang} setLang={setLang} />
       </div>
-      {of !== undefined && <div className="progress" role="img" aria-label={w.step((at ?? 0) + 1, of)}>{Array.from({ length: of }, (_, i) => <i key={i} className={i <= (at ?? 0) ? "on" : ""} />)}</div>}
+      {of !== undefined && <div className="progress" role="img" aria-label={w.stepOf((at ?? 0) + 1, of)}>{Array.from({ length: of }, (_, i) => <i key={i} className={i <= (at ?? 0) ? "on" : ""} />)}</div>}
       <div className="ask-body">
         {icon && <span className="ask-icon"><Icon name={icon} /></span>}
         <h1>{title}</h1>

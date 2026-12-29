@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import { dateOf, weekdayOf, type LaborTemplate, type Weekday } from "@rpm/core";
-import { asPerson, checkBy, firstDays, firstPayday, firstShifts, hiresIn, newCarmen, personIdOf, trialDays, type Hire } from "./hire.js";
+import { dateOf, weekdayOf, type LaborTemplate, type Location, type Weekday } from "@rpm/core";
+import { asPerson, checkBy, current, firstDays, firstPayday, firstShifts, hiresIn, newCarmen, noticesFor, payOf, personIdOf, trialDays, type Hire } from "./hire.js";
 import type { Week } from "./model.js";
 
 const today = "2026-12-28"; // a Monday
@@ -13,7 +13,7 @@ const plan = {
 } as LaborTemplate;
 const week = { shifts: [], status: "draft" } as unknown as Week;
 const ids = () => { let n = 0; return () => `s${++n}`; };
-const h: Hire = { ...newCarmen("es"), trial: { at: "2026-12-31T16:00", with: "Sam L." }, step: "tried" };
+const h: Hire = { ...newCarmen("es"), trial: { at: "2026-12-31T16:00", with: "Sam L." }, step: "interview" };
 
 it("lists the person in the story only once they apply", () => {
   expect(hiresIn(undefined, today).some((x) => x.id === "carmen")).toBe(false);
@@ -43,4 +43,20 @@ it("becomes a team member at the pay in the offer, reading the language they cho
 it("counts business days for the I-9 and pays the Friday after the work week", () => {
   expect(checkBy("2027-01-07")).toBe("2027-01-12");
   expect(firstPayday("2027-01-07")).toBe("2027-01-15");
+});
+const nyc = { id: "here", name: "Here", jurisdiction: "US-NY-NYC", workweekStartsOn: "monday" } as Location;
+it("works out the wireframe's pay notice in New York, and takes no tip credit in California", () => {
+  expect(payOf(nyc, true, "2026-11-09", 1135)).toEqual({ min: 1700, least: 1135, credit: 565, overtime: 1985 });
+  expect(payOf({ ...nyc, jurisdiction: "US-CA" }, true, "2026-11-09", 2100)).toMatchObject({ credit: 0, overtime: 3150 });
+  expect(payOf({ ...nyc, jurisdiction: "US-CA" }, true, "2026-11-09", 0).least).toBe(1690);
+});
+it("has the wireframe's nine notices in New York City", () => expect(noticesFor("US-NY-NYC")).toHaveLength(9));
+it("carries on a hire saved at a step that is gone", () => {
+  expect(current({ ...h, step: "times" as never }).step).toBe("applied");
+  expect(current({ ...h, step: "tried" as never }).step).toBe("interview");
+});
+it("gives a lunch only to someone who can work lunch", () => {
+  const lunch = { ...plan, dayparts: plan.dayparts.map((d) => ({ ...d, start: "10:00" })) } as LaborTemplate;
+  const got = firstShifts(h, { rateCents: 2250, firstDay: "2027-01-07", hours: 32 }, week, lunch, ids());
+  expect(got.map((s) => dateOf(s.start))).toEqual(["2027-01-07"]);
 });
